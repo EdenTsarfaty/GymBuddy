@@ -245,6 +245,9 @@ fastify.addHook('onResponse', (request, reply, done) => {
 })
 
 const PORT = process.env.PORT || 3001
+// 127.0.0.1 is for running behind a local proxy (e.g. `tailscale serve`) that
+// needs the same port on the machine's other addresses.
+const HOST = process.env.HOST || '0.0.0.0'
 // Origins the browser may call this API from: a comma-separated list in
 // FRONTEND_ORIGIN (e.g. a Tailscale or hosted address), or the local dev
 // servers when it isn't set.
@@ -1790,7 +1793,7 @@ fastify.post('/api/push/unsubscribe', async (request, reply) => {
   reply.code(204)
 })
 
-fastify.listen({ port: PORT, host: '0.0.0.0' }, (err) => {
+fastify.listen({ port: PORT, host: HOST }, (err) => {
   if (err) {
     logError('startup', err)
     process.exit(1)
