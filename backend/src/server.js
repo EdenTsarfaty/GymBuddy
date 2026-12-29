@@ -13,6 +13,7 @@ const streak = require('./streak')
 const workoutHistory = require('./workoutHistory')
 const streakGuardian = require('./streakGuardian')
 const exercisePhotos = require('./exercisePhotos')
+const savedExercises = require('./savedExercises')
 const push = require('./push')
 const { isTailscaleConnected } = require('./tailscale')
 const { resolveMusicLink, MusicLinkError } = require('./musicLinks')
@@ -174,7 +175,9 @@ cli.on('line', (line) => {
       }
       logCli(`Remove user "${user.name}" (id ${user.id}) and all their data? (y/n)`)
       pendingConfirm = () => {
+        db.prepare('DELETE FROM chat_messages WHERE saved_exercise_id IN (SELECT id FROM saved_exercises WHERE user_id = ?)').run(user.id)
         db.prepare('DELETE FROM exercises WHERE user_id = ?').run(user.id)
+        db.prepare('DELETE FROM saved_exercises WHERE user_id = ?').run(user.id)
         db.prepare('DELETE FROM day_plans WHERE user_id = ?').run(user.id)
         db.prepare('DELETE FROM user_profile WHERE id = ?').run(user.id)
         db.prepare('DELETE FROM users WHERE id = ?').run(user.id)
@@ -317,8 +320,8 @@ fastify.get('/api/exercises', async (request, reply) => {
   }
 
   const rows = day
-    ? db.prepare('SELECT * FROM exercises WHERE day = ? AND user_id = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(day, uid)
-    : db.prepare('SELECT * FROM exercises WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(uid)
+    ? db.prepare('SELECT * FROM exercise_cards WHERE day = ? AND user_id = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(day, uid)
+    : db.prepare('SELECT * FROM exercise_cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(uid)
 
   // Same "sync on every read" pattern streak.js's getHistory uses for
   // workout_log — cheap and idempotent, so it's fine to run on every load.
@@ -327,8 +330,49 @@ fastify.get('/api/exercises', async (request, reply) => {
   return rows.map(parseExerciseRow)
 })
 
+// Every exercise the user has saved, on a day or not. Edit Plan checks names
+// against it while they're typed.
+fastify.get('/api/saved-exercises', async (request) => {
+  return savedExercises.list(request.query.user_id ? Number(request.query.user_id) : 1)
+})
+
+// AI details for an exercise the user hasn't saved yet. Generating a plan asks
+// for all its exercises at once, so a new one used on several days shares a
+// single AI call instead of paying for one per day.
+const generationsInFlight = new Map()
+
+function generateNewExercise(uid, name, day) {
+  const key = `${uid}:${savedExercises.nameKey(name)}`
+  const running = generationsInFlight.get(key)
+  if (running) return running
+
+  const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(uid)
+  const profile = profileRow
+    ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
+    : null
+  const dayPlan = db.prepare('SELECT title FROM day_plans WHERE user_id = ? AND day = ?').get(uid, day)
+
+  const generation = generateExerciseData(name, profile, dayPlan?.title || null)
+    .finally(() => generationsInFlight.delete(key))
+  generationsInFlight.set(key, generation)
+  return generation
+}
+
+// What a swap needs to know: the names it can reuse, and those already on the
+// day, which it must not repeat.
+function swapNames(card) {
+  return {
+    savedNames: savedExercises.listNames(card.user_id),
+    dayNames: db.prepare('SELECT name FROM exercise_cards WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY sort_order, id')
+      .all(card.user_id, card.day).map((row) => row.name),
+  }
+}
+
+// `sort_order` is the exercise's position in the day. Without it the card goes
+// last, which only suits adding one at a time: a saved exercise is ready at
+// once, while a new one waits for the AI.
 fastify.post('/api/exercises/generate', async (request, reply) => {
-  const { title, day, user_id } = request.body || {}
+  const { title, day, user_id, sort_order } = request.body || {}
   const uid = user_id ? Number(user_id) : 1
 
   if (!title || !title.trim()) {
@@ -341,47 +385,26 @@ fastify.post('/api/exercises/generate', async (request, reply) => {
     return { error: 'Invalid day' }
   }
 
-  const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(uid)
-  const profile = profileRow
-    ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
-    : null
-
   const effectiveDay = day || currentDayName()
-  const dayPlan = db.prepare('SELECT title FROM day_plans WHERE user_id = ? AND day = ?').get(uid, effectiveDay)
-  const dayTitle = dayPlan?.title || null
 
-  let generated
-  try {
-    generated = await generateExerciseData(title.trim(), profile, dayTitle)
-  } catch (err) {
-    logError('POST /api/exercises/generate', new Error(describeOpenAIError(err)))
-    reply.code(502)
-    return { error: 'Failed to generate exercise data' }
+  // A name that's already saved keeps its own numbers, photo and chat, and
+  // needs no AI call.
+  let saved = savedExercises.findByName(uid, title)
+  if (!saved) {
+    try {
+      const generated = await generateNewExercise(uid, title.trim(), effectiveDay)
+      saved = savedExercises.findOrCreate(uid, { name: title, ...generated })
+    } catch (err) {
+      logError('POST /api/exercises/generate', new Error(describeOpenAIError(err)))
+      reply.code(502)
+      return { error: 'Failed to generate exercise data' }
+    }
   }
 
   const maxOrderRow = db.prepare('SELECT MAX(sort_order) AS m FROM exercises WHERE user_id = ? AND day = ?').get(uid, effectiveDay)
-  const nextOrder = (maxOrderRow?.m ?? -1) + 1
+  const position = Number.isInteger(sort_order) && sort_order >= 0 ? sort_order : (maxOrderRow?.m ?? -1) + 1
 
-  const insert = db.prepare(
-    'INSERT INTO exercises (user_id, name, day, sets, reps, weight, duration, description, bullets, video_id, category, sort_order, muscles) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  )
-  const result = insert.run(
-    uid,
-    title.trim(),
-    effectiveDay,
-    generated.sets ?? null,
-    generated.reps ?? null,
-    generated.weight ?? null,
-    generated.duration ?? null,
-    generated.description,
-    JSON.stringify(generated.bullets),
-    generated.video_id || null,
-    generated.category || null,
-    nextOrder,
-    JSON.stringify(generated.muscles || []),
-  )
-
-  const created = db.prepare('SELECT * FROM exercises WHERE id = ?').get(result.lastInsertRowid)
+  const created = savedExercises.addCard(uid, saved.id, effectiveDay, position)
   reply.code(201)
   return parseExerciseRow(created)
 })
@@ -411,14 +434,15 @@ fastify.post('/api/plan/day/exercises', async (request, reply) => {
 
   let currentNames
   if (include_current) {
-    currentNames = db.prepare('SELECT name FROM exercises WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(uid, day).map((r) => r.name)
+    currentNames = db.prepare('SELECT name FROM exercise_cards WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY sort_order, id').all(uid, day).map((r) => r.name)
   }
 
   try {
-    const names = await generateDayExercises(profile, dayTitle, { currentExercises: currentNames, comments }, (type, content) => {
+    const savedNames = savedExercises.listNames(uid)
+    const names = await generateDayExercises(profile, dayTitle, { currentExercises: currentNames, comments, savedNames }, (type, content) => {
       try { writeLLMLog(uid, type, content) } catch {}
     })
-    return { names }
+    return { names: savedExercises.uniqueNames(names) }
   } catch (err) {
     logError('POST /api/plan/day/exercises', new Error(describeOpenAIError(err)))
     reply.code(502)
@@ -426,8 +450,8 @@ fastify.post('/api/plan/day/exercises', async (request, reply) => {
   }
 })
 
-// Same generation as POST /api/exercises/generate (same generateExerciseData
-// call, same profile/day-title personalization), but returns the generated
+// Same as POST /api/exercises/generate (a saved exercise is reused, a new one
+// gets the same AI call), but returns the exercise's
 // fields as plain JSON instead of inserting a row. Edit Plan's add-exercise
 // flows (Title search confirm, Photo search confirm) work against a local
 // draft that only gets written to the DB on Save — an immediate insert here
@@ -447,17 +471,14 @@ fastify.post('/api/exercises/generate-preview', async (request, reply) => {
     return { error: 'Invalid day' }
   }
 
-  const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(uid)
-  const profile = profileRow
-    ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
-    : null
-
-  const effectiveDay = day || currentDayName()
-  const dayPlan = db.prepare('SELECT title FROM day_plans WHERE user_id = ? AND day = ?').get(uid, effectiveDay)
-  const dayTitle = dayPlan?.title || null
+  const saved = savedExercises.findByName(uid, title)
+  if (saved) {
+    const { name, description, bullets, weight, duration, sets, reps, video_id, category, muscles } = parseExerciseRow(saved)
+    return { name, description, bullets, weight, duration, sets, reps, video_id, category, muscles }
+  }
 
   try {
-    const generated = await generateExerciseData(title.trim(), profile, dayTitle)
+    const generated = await generateNewExercise(uid, title.trim(), day || currentDayName())
     return { name: title.trim(), ...generated }
   } catch (err) {
     logError('POST /api/exercises/generate-preview', new Error(describeOpenAIError(err)))
@@ -805,7 +826,7 @@ fastify.post('/api/exercises/:id/swap', async (request, reply) => {
     return { error: 'Invalid reason' }
   }
 
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -827,23 +848,17 @@ fastify.post('/api/exercises/:id/swap', async (request, reply) => {
 
   let generated
   try {
-    generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle)
+    generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle, swapNames(existing))
   } catch (err) {
     logError('POST /api/exercises/:id/swap', new Error(describeOpenAIError(err)))
     reply.code(502)
     return { error: 'Failed to generate replacement exercise' }
   }
 
-  db.prepare(
-    'UPDATE exercises SET name = ?, sets = ?, reps = ?, weight = ?, duration = ?, description = ?, bullets = ?, video_id = ?, category = ?, adjustments = ?, muscles = ? WHERE id = ?',
-  ).run(generated.name, generated.sets ?? null, generated.reps ?? null, generated.weight ?? null, generated.duration ?? null, generated.description, JSON.stringify(generated.bullets), generated.video_id || null, generated.category || null, '[]', JSON.stringify(generated.muscles || []), id)
-
-  // The exercise identity effectively changed — old chat history and any
-  // per-exercise adjustment notes no longer apply.
-  db.prepare('DELETE FROM chat_messages WHERE exercise_id = ?').run(id)
-
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
-  return parseExerciseRow(updated)
+  // Only this day gets the replacement. The old exercise stays saved, with its
+  // chat, and on any other day that uses it.
+  const saved = savedExercises.findOrCreate(existing.user_id, generated)
+  return parseExerciseRow(savedExercises.pointCardAt(existing.id, saved.id))
 })
 
 fastify.post('/api/plan/structure', async (request, reply) => {
@@ -874,15 +889,15 @@ fastify.post('/api/plan/structure', async (request, reply) => {
 
   let plan
   try {
-    plan = await generatePlanStructure(profile, settings, onLog)
+    plan = await generatePlanStructure(profile, settings, savedExercises.listNames(uid), onLog)
+    for (const day of plan.days) day.exercises = savedExercises.uniqueNames(day.exercises)
   } catch (err) {
     logError('POST /api/plan/structure', new Error(describeOpenAIError(err)))
     reply.code(502)
     return { error: 'Failed to generate plan structure' }
   }
 
-  // Clear existing data and write new day titles
-  db.prepare('DELETE FROM chat_messages WHERE exercise_id IN (SELECT id FROM exercises WHERE user_id = ?)').run(uid)
+  // Clear the week and write new day titles. Saved exercises stay.
   db.prepare('DELETE FROM exercises WHERE user_id = ?').run(uid)
   db.prepare('DELETE FROM day_plans WHERE user_id = ?').run(uid)
   const insertDayPlan = db.prepare('INSERT INTO day_plans (user_id, day, title) VALUES (?, ?, ?)')
@@ -897,21 +912,16 @@ fastify.patch('/api/exercises/:id', async (request, reply) => {
   const { id } = request.params
   const { sets, reps, weight, duration, adjustments } = request.body
 
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
   }
 
-  const nextAdjustments = adjustments !== undefined
-    ? JSON.stringify(adjustments)
-    : (existing.adjustments ?? '[]')
-
-  db.prepare('UPDATE exercises SET sets = ?, reps = ?, weight = ?, duration = ?, adjustments = ? WHERE id = ?')
-    .run(sets ?? null, reps ?? null, weight ?? null, duration ?? null, nextAdjustments, id)
-
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
-  return parseExerciseRow(updated)
+  savedExercises.update(existing.saved_id, {
+    sets: sets ?? null, reps: reps ?? null, weight: weight ?? null, duration: duration ?? null, adjustments,
+  })
+  return parseExerciseRow(savedExercises.getCard(id))
 })
 
 // Applies one or more of Edit Plan's structural/field actions in a single
@@ -922,12 +932,11 @@ fastify.patch('/api/exercises/:id', async (request, reply) => {
 // individual action instead (Edit Plan has no local draft/Save any more —
 // every request here is small, usually touching just one array). `updates`
 // always carries each existing row's full current field set (not just what
-// changed) so the UPDATE below is a plain unconditional write, same idea as
-// `copies` duplicating a full row. No AI involved; this only restructures/
-// edits rows that already exist. copies/creates always start with a clean
-// adjustments slate rather than sharing state with their source; a copy's
-// photo *is* carried over (an external URL as-is, a locally uploaded photo
-// duplicated to its own file — see exercisePhotos.duplicateStoredPhoto).
+// changed). Those fields belong to the saved exercise, so an edit reaches
+// every day that uses it, and renaming one to a name that's already saved
+// fails the whole request. `copies` puts the same saved exercise on another
+// day. `creates` reuses a saved exercise with the same name if there is one.
+// No AI involved; this only restructures/edits rows that already exist.
 // Returns the rows actually created/copied (same order as the request
 // arrays) so the caller can learn their real ids immediately — there's no
 // later Save response to learn them from any more.
@@ -935,56 +944,55 @@ fastify.post('/api/exercises/plan', async (request, reply) => {
   const { user_id, deletes, updates, copies, creates } = request.body || {}
   const uid = user_id ? Number(user_id) : 1
 
-  for (const { id, day, sort_order, name, sets, reps, weight, duration, description, bullets, video_id, category, muscles } of updates || []) {
-    if (!VALID_DAYS.includes(day)) continue
-    db.prepare(
-      `UPDATE exercises
-       SET day = ?, sort_order = ?, name = ?, sets = ?, reps = ?, weight = ?, duration = ?, description = ?, bullets = ?, video_id = ?, category = ?, muscles = ?
-       WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
-    ).run(day, sort_order, name, sets, reps, weight, duration, description, JSON.stringify(bullets), video_id ?? null, category ?? null, JSON.stringify(muscles || []), id, uid)
-  }
-
-  const copied = []
-  for (const { sourceId, day, sort_order } of copies || []) {
-    if (!VALID_DAYS.includes(day)) continue
-    const source = db.prepare('SELECT * FROM exercises WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(sourceId, uid)
-    if (!source) continue
-    let photo = null
-    if (exercisePhotos.isValidStoredFilename(source.photo)) {
-      photo = await exercisePhotos.duplicateStoredPhoto(source.photo)
-    } else if (exercisePhotos.isValidPhotoUrl(source.photo)) {
-      photo = source.photo
-    }
-    const result = db.prepare(
-      `INSERT INTO exercises (user_id, name, day, sets, reps, weight, duration, description, bullets, video_id, category, sort_order, adjustments, photo, muscles)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
-    ).run(uid, source.name, day, source.sets, source.reps, source.weight, source.duration, source.description, source.bullets, source.video_id, source.category, sort_order, photo, source.muscles)
-    copied.push(parseExerciseRow(db.prepare('SELECT * FROM exercises WHERE id = ?').get(result.lastInsertRowid)))
-  }
-
-  // Phase 4's manual-entry path — a brand new exercise with no source row to
-  // copy from, unlike `copies`. Starts with the same clean adjustments/photo
-  // slate as a copy does, since there's nothing prior to carry over here either.
   const created = []
-  for (const { day, sort_order, name, sets, reps, weight, duration, description, bullets, video_id, category, muscles } of creates || []) {
-    if (!VALID_DAYS.includes(day)) continue
-    if (!name || !name.trim()) continue
-    const result = db.prepare(
-      `INSERT INTO exercises (user_id, name, day, sets, reps, weight, duration, description, bullets, video_id, category, sort_order, adjustments, photo, muscles)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', NULL, ?)`,
-    ).run(uid, name.trim(), day, sets ?? null, reps ?? null, weight ?? null, duration ?? null, description || '', JSON.stringify(bullets || []), video_id ?? null, category ?? null, sort_order, JSON.stringify(muscles || []))
-    created.push(parseExerciseRow(db.prepare('SELECT * FROM exercises WHERE id = ?').get(result.lastInsertRowid)))
-  }
+  const copied = []
+  try {
+    savedExercises.transaction(() => {
+      for (const { id, day, sort_order, name, sets, reps, weight, duration, description, bullets, video_id, category, muscles } of updates || []) {
+        if (!VALID_DAYS.includes(day)) continue
+        const card = savedExercises.getActiveCard(id)
+        if (!card || card.user_id !== uid) continue
+        db.prepare('UPDATE exercises SET day = ?, sort_order = ? WHERE id = ?').run(day, sort_order, card.id)
+        savedExercises.update(card.saved_id, {
+          name,
+          sets: sets ?? null,
+          reps: reps ?? null,
+          weight: weight ?? null,
+          duration: duration ?? null,
+          description: description ?? '',
+          bullets: bullets || [],
+          video_id: video_id ?? null,
+          category: category ?? null,
+          muscles: muscles || [],
+        })
+      }
 
-  // Soft-delete: flips deleted_at instead of removing the row, so it can be
-  // restored exactly (same id, chat history, photo) via POST .../restore.
-  // The photo file and chat history are left untouched here — only the
-  // background sweep (exerciseSweep.js), once the row is past its grace
-  // period and nothing can undo it any more, actually removes them.
-  for (const id of deletes || []) {
-    const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(id, uid)
-    if (!existing) continue
-    db.prepare('UPDATE exercises SET deleted_at = ? WHERE id = ?').run(Date.now(), id)
+      for (const { sourceId, day, sort_order } of copies || []) {
+        if (!VALID_DAYS.includes(day)) continue
+        const source = savedExercises.getActiveCard(sourceId)
+        if (!source || source.user_id !== uid) continue
+        copied.push(parseExerciseRow(savedExercises.addCard(uid, source.saved_id, day, sort_order)))
+      }
+
+      for (const { day, sort_order, name, sets, reps, weight, duration, description, bullets, video_id, category, muscles } of creates || []) {
+        if (!VALID_DAYS.includes(day)) continue
+        if (!name || !name.trim()) continue
+        const saved = savedExercises.findOrCreate(uid, {
+          name, sets, reps, weight, duration, description: description || '', bullets, video_id, category, muscles,
+        })
+        created.push(parseExerciseRow(savedExercises.addCard(uid, saved.id, day, sort_order)))
+      }
+
+      // Soft-delete: flips deleted_at instead of removing the card, so it can
+      // be restored exactly (same id) via POST .../restore.
+      for (const id of deletes || []) {
+        db.prepare('UPDATE exercises SET deleted_at = ? WHERE id = ? AND user_id = ? AND deleted_at IS NULL').run(Date.now(), id, uid)
+      }
+    })
+  } catch (err) {
+    if (!(err instanceof savedExercises.NameTakenError)) throw err
+    reply.code(409)
+    return { error: err.message }
   }
 
   return { ok: true, created, copied }
@@ -1008,10 +1016,10 @@ fastify.get('/api/exercises/plan/export', async (request, reply) => {
   }
 
   const rows = db.prepare(
-    'SELECT * FROM exercises WHERE user_id = ? AND deleted_at IS NULL ORDER BY day, sort_order',
+    'SELECT * FROM exercise_cards WHERE user_id = ? AND deleted_at IS NULL ORDER BY day, sort_order',
   ).all(uid)
 
-  const chatStmt = db.prepare('SELECT role, text, proposals, created_at FROM chat_messages WHERE exercise_id = ? ORDER BY id ASC')
+  const chatStmt = db.prepare('SELECT role, text, proposals, created_at FROM chat_messages WHERE saved_exercise_id = ? ORDER BY datetime(created_at), id')
 
   const exercises = []
   for (const row of rows) {
@@ -1042,20 +1050,40 @@ fastify.get('/api/exercises/plan/export', async (request, reply) => {
       adjustments: row.adjustments ? JSON.parse(row.adjustments) : [],
       muscles: row.muscles ? JSON.parse(row.muscles) : [],
       photo,
-      chat: chatStmt.all(row.id).map(parseChatMessage),
+      chat: chatStmt.all(row.saved_id).map(parseChatMessage),
     })
   }
 
   return { format: 'gymbuddy-plan', version: 1, exported_at: new Date().toISOString(), days, exercises }
 })
 
-// The import side of the above — always a full replace, never a merge (see
-// the export endpoint's own comment for why: re-importing the same file
-// twice would otherwise just duplicate everything, and there's no clean way
-// to "load someone else's plan" without mixing it into your own). Mirrors
-// how POST /api/plan/structure already wipes a user's whole plan to
-// regenerate it — same one-way, no-Undo shape — except this also cleans up
-// the old photo files first, which that path has never done.
+// The chats of one exercise's versions in an import file, joined into one.
+// Every day it's on carries the same chat in a newer file, so identical
+// messages count once, and so does the greeting each chat opens with.
+function importedChat(items) {
+  const messages = []
+  const seen = new Set()
+  for (const { chat } of items) {
+    for (const msg of Array.isArray(chat) ? chat.slice(0, 500) : []) {
+      if (!msg || (msg.role !== 'user' && msg.role !== 'assistant') || typeof msg.text !== 'string') continue
+      const isGreeting = msg.role === 'assistant' && msg.text.startsWith('Ask me anything about ')
+      const id = isGreeting ? 'greeting' : JSON.stringify([msg.role, msg.text, msg.created_at])
+      if (seen.has(id)) continue
+      seen.add(id)
+      messages.push({
+        role: msg.role,
+        text: msg.text.slice(0, 20000),
+        proposals: Array.isArray(msg.proposals) && msg.proposals.length > 0 ? JSON.stringify(msg.proposals) : null,
+        created_at: typeof msg.created_at === 'string' ? msg.created_at : new Date().toISOString(),
+      })
+    }
+  }
+  return messages
+}
+
+// The import side of the above — always replaces the whole week, never merges
+// two plans. A saved exercise with the same name as one in the file takes the
+// file's version; other saved exercises stay, just not on any day.
 //
 // A locally-uploaded photo is decoded and re-encoded through the exact same
 // saveUploadedPhoto pipeline a live upload goes through — never written to
@@ -1074,86 +1102,105 @@ fastify.post('/api/exercises/plan/import', { bodyLimit: 20 * 1024 * 1024 }, asyn
     return { error: 'Unrecognized or malformed plan file' }
   }
 
-  const oldPhotos = db.prepare('SELECT photo FROM exercises WHERE user_id = ?').all(uid)
-  for (const { photo } of oldPhotos) {
-    if (exercisePhotos.isValidStoredFilename(photo)) await exercisePhotos.deleteStoredPhoto(photo)
-  }
-
-  db.prepare('DELETE FROM chat_messages WHERE exercise_id IN (SELECT id FROM exercises WHERE user_id = ?)').run(uid)
-  db.prepare('DELETE FROM exercises WHERE user_id = ?').run(uid)
-  db.prepare('DELETE FROM day_plans WHERE user_id = ?').run(uid)
-
-  const insertDayPlan = db.prepare('INSERT INTO day_plans (user_id, day, title, cardio_type, planned_duration) VALUES (?, ?, ?, ?, ?)')
-  for (const [day, info] of Object.entries(payload.days || {})) {
-    if (!VALID_DAYS.includes(day)) continue
-    const cardioType = info && typeof info.cardio_type === 'string' && CARDIO_TYPES[info.cardio_type] ? info.cardio_type : null
-    const title = info && typeof info.title === 'string' ? info.title.trim().slice(0, 200) : ''
-    const plannedDuration = info && Number.isInteger(info.planned_duration)
-      && info.planned_duration >= 1 && info.planned_duration <= MAX_PLANNED_DURATION_MIN
-      ? info.planned_duration : null
-    if (!title && !cardioType && !plannedDuration) continue
-    insertDayPlan.run(uid, day, title || (cardioType ? CARDIO_TYPES[cardioType] : ''), cardioType, plannedDuration)
-  }
-
-  const insertExercise = db.prepare(
-    `INSERT INTO exercises (user_id, name, day, sets, reps, weight, duration, description, bullets, video_id, category, sort_order, adjustments, photo, muscles)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-  const insertChat = db.prepare(
-    'INSERT INTO chat_messages (exercise_id, role, text, proposals, token_count, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-
-  const nextSortOrder = {}
   let imported = 0
+  // A file made before saved exercises can hold several versions of the same
+  // exercise, one per day. Same rule as migration 001: the first day of the week
+  // wins, and only fills what it's missing from the others.
+  const groups = new Map()
   for (const item of payload.exercises) {
     if (!item || typeof item !== 'object') continue
     if (!VALID_DAYS.includes(item.day)) continue
     const name = typeof item.name === 'string' ? item.name.trim().slice(0, 200) : ''
     if (!name) continue
+    const key = savedExercises.nameKey(name)
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ ...item, name })
+  }
+
+  const imports = []
+  for (const items of groups.values()) {
+    const byDay = [...items].sort((x, y) => VALID_DAYS.indexOf(x.day) - VALID_DAYS.indexOf(y.day))
+    const [first] = byDay
+    const adjustments = byDay.find((item) => Array.isArray(item.adjustments) && item.adjustments.length > 0)?.adjustments || []
 
     let photo = null
-    if (item.photo?.type === 'embedded' && typeof item.photo.data === 'string') {
-      try {
-        photo = await exercisePhotos.saveUploadedPhoto(Buffer.from(item.photo.data, 'base64'))
-      } catch {
-        photo = null
+    for (const { photo: candidate } of byDay) {
+      if (candidate?.type === 'embedded' && typeof candidate.data === 'string') {
+        photo = await exercisePhotos.saveUploadedPhoto(Buffer.from(candidate.data, 'base64'))
+      } else if (candidate?.type === 'url' && exercisePhotos.isValidPhotoUrl(candidate.value)) {
+        photo = candidate.value
       }
-    } else if (item.photo?.type === 'url' && exercisePhotos.isValidPhotoUrl(item.photo.value)) {
-      photo = item.photo.value
+      if (photo) break
     }
 
-    const sortOrder = nextSortOrder[item.day] ?? 0
-    nextSortOrder[item.day] = sortOrder + 1
-
-    const result = insertExercise.run(
-      uid,
-      name,
-      item.day,
-      Number.isFinite(item.sets) ? item.sets : null,
-      Number.isFinite(item.reps) ? item.reps : null,
-      Number.isFinite(item.weight) ? item.weight : null,
-      Number.isFinite(item.duration) ? item.duration : null,
-      typeof item.description === 'string' ? item.description.slice(0, 5000) : '',
-      JSON.stringify(Array.isArray(item.bullets) ? item.bullets.filter((b) => typeof b === 'string').slice(0, 50) : []),
-      typeof item.video_id === 'string' ? item.video_id.slice(0, 50) : null,
-      typeof item.category === 'string' ? item.category.slice(0, 50) : null,
-      sortOrder,
-      JSON.stringify(Array.isArray(item.adjustments) ? item.adjustments.slice(0, 50) : []),
-      photo,
-      JSON.stringify(Array.isArray(item.muscles) ? item.muscles.filter((m) => typeof m === 'string').slice(0, 50) : []),
-    )
-    imported++
-
-    if (Array.isArray(item.chat)) {
-      for (const msg of item.chat.slice(0, 500)) {
-        if (!msg || (msg.role !== 'user' && msg.role !== 'assistant') || typeof msg.text !== 'string') continue
-        const text = msg.text.slice(0, 20000)
-        const proposals = Array.isArray(msg.proposals) && msg.proposals.length > 0 ? JSON.stringify(msg.proposals) : null
-        const createdAt = typeof msg.created_at === 'string' ? msg.created_at : new Date().toISOString()
-        insertChat.run(result.lastInsertRowid, msg.role, text, proposals, countTokens(text), createdAt)
-      }
-    }
+    imports.push({
+      items,
+      fields: {
+        name: first.name,
+        sets: Number.isFinite(first.sets) ? first.sets : null,
+        reps: Number.isFinite(first.reps) ? first.reps : null,
+        weight: Number.isFinite(first.weight) ? first.weight : null,
+        duration: Number.isFinite(first.duration) ? first.duration : null,
+        description: typeof first.description === 'string' ? first.description.slice(0, 5000) : '',
+        bullets: Array.isArray(first.bullets) ? first.bullets.filter((b) => typeof b === 'string').slice(0, 50) : [],
+        video_id: byDay.find((item) => typeof item.video_id === 'string')?.video_id.slice(0, 50) ?? null,
+        category: typeof first.category === 'string' ? first.category.slice(0, 50) : null,
+        adjustments: adjustments.slice(0, 50),
+        photo,
+        muscles: Array.isArray(first.muscles) ? first.muscles.filter((m) => typeof m === 'string').slice(0, 50) : [],
+      },
+      chat: importedChat(byDay),
+    })
   }
+
+  const insertDayPlan = db.prepare('INSERT INTO day_plans (user_id, day, title, cardio_type, planned_duration) VALUES (?, ?, ?, ?, ?)')
+  const insertChat = db.prepare(
+    'INSERT INTO chat_messages (saved_exercise_id, role, text, proposals, token_count, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+
+  savedExercises.transaction(() => {
+    db.prepare('DELETE FROM exercises WHERE user_id = ?').run(uid)
+    db.prepare('DELETE FROM day_plans WHERE user_id = ?').run(uid)
+
+    for (const [day, info] of Object.entries(payload.days || {})) {
+      if (!VALID_DAYS.includes(day)) continue
+      const cardioType = info && typeof info.cardio_type === 'string' && CARDIO_TYPES[info.cardio_type] ? info.cardio_type : null
+      const title = info && typeof info.title === 'string' ? info.title.trim().slice(0, 200) : ''
+      const plannedDuration = info && Number.isInteger(info.planned_duration)
+        && info.planned_duration >= 1 && info.planned_duration <= MAX_PLANNED_DURATION_MIN
+        ? info.planned_duration : null
+      if (!title && !cardioType && !plannedDuration) continue
+      insertDayPlan.run(uid, day, title || (cardioType ? CARDIO_TYPES[cardioType] : ''), cardioType, plannedDuration)
+    }
+
+    const savedIdOf = new Map()
+    for (const { items, fields, chat } of imports) {
+      const existing = savedExercises.findByName(uid, fields.name)
+      let savedId = existing?.id
+      if (existing) {
+        if (exercisePhotos.isValidStoredFilename(existing.photo)) photoSweep.markOrphaned(existing.photo)
+        savedExercises.update(existing.id, fields)
+        db.prepare('DELETE FROM chat_messages WHERE saved_exercise_id = ?').run(existing.id)
+      } else {
+        savedId = savedExercises.findOrCreate(uid, fields).id
+      }
+      for (const msg of chat) {
+        insertChat.run(savedId, msg.role, msg.text, msg.proposals, countTokens(msg.text), msg.created_at)
+      }
+      for (const { day, name } of items) savedIdOf.set(`${day}|${name}`, savedId)
+    }
+
+    // Cards go in the file's own order, which is what sets their order in a day.
+    const nextSortOrder = {}
+    for (const item of payload.exercises) {
+      const savedId = typeof item?.name === 'string' ? savedIdOf.get(`${item.day}|${item.name.trim().slice(0, 200)}`) : undefined
+      if (!savedId) continue
+      const sortOrder = nextSortOrder[item.day] ?? 0
+      nextSortOrder[item.day] = sortOrder + 1
+      savedExercises.addCard(uid, savedId, item.day, sortOrder)
+      imported++
+    }
+  })
 
   return { ok: true, imported }
 })
@@ -1161,13 +1208,13 @@ fastify.post('/api/exercises/plan/import', { bodyLimit: 20 * 1024 * 1024 }, asyn
 // Undoes a soft-delete — the exact inverse of the `deletes` loop above.
 fastify.post('/api/exercises/:id/restore', async (request, reply) => {
   const { id } = request.params
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NOT NULL').get(id)
+  const existing = db.prepare('SELECT * FROM exercise_cards WHERE id = ? AND deleted_at IS NOT NULL').get(id)
   if (!existing) {
     reply.code(404)
     return { error: 'No deleted exercise with that id' }
   }
   db.prepare('UPDATE exercises SET deleted_at = NULL WHERE id = ?').run(id)
-  const restored = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+  const restored = savedExercises.getCard(id)
   return parseExerciseRow(restored)
 })
 
@@ -1179,7 +1226,7 @@ fastify.post('/api/exercises/:id/restore', async (request, reply) => {
 // it. A URL has nothing to mark.
 fastify.post('/api/exercises/:id/photo', async (request, reply) => {
   const { id } = request.params
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1201,9 +1248,9 @@ fastify.post('/api/exercises/:id/photo', async (request, reply) => {
   if (exercisePhotos.isValidStoredFilename(existing.photo)) {
     photoSweep.markOrphaned(existing.photo)
   }
-  db.prepare('UPDATE exercises SET photo = ? WHERE id = ?').run(filename, id)
+  savedExercises.update(existing.saved_id, { photo: filename })
 
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+  const updated = savedExercises.getCard(id)
   return parseExerciseRow(updated)
 })
 
@@ -1213,7 +1260,7 @@ fastify.put('/api/exercises/:id/photo', async (request, reply) => {
   const { id } = request.params
   const { url } = request.body || {}
 
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1227,15 +1274,15 @@ fastify.put('/api/exercises/:id/photo', async (request, reply) => {
   if (exercisePhotos.isValidStoredFilename(existing.photo)) {
     photoSweep.markOrphaned(existing.photo)
   }
-  db.prepare('UPDATE exercises SET photo = ? WHERE id = ?').run(url, id)
+  savedExercises.update(existing.saved_id, { photo: url })
 
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+  const updated = savedExercises.getCard(id)
   return parseExerciseRow(updated)
 })
 
 fastify.delete('/api/exercises/:id/photo', async (request, reply) => {
   const { id } = request.params
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1244,9 +1291,9 @@ fastify.delete('/api/exercises/:id/photo', async (request, reply) => {
   if (exercisePhotos.isValidStoredFilename(existing.photo)) {
     photoSweep.markOrphaned(existing.photo)
   }
-  db.prepare('UPDATE exercises SET photo = NULL WHERE id = ?').run(id)
+  savedExercises.update(existing.saved_id, { photo: null })
 
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+  const updated = savedExercises.getCard(id)
   return parseExerciseRow(updated)
 })
 
@@ -1262,7 +1309,7 @@ fastify.post('/api/exercises/:id/photo/revert', async (request, reply) => {
   const { id } = request.params
   const { photo } = request.body || {}
 
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1283,9 +1330,9 @@ fastify.post('/api/exercises/:id/photo/revert', async (request, reply) => {
   if (photo && exercisePhotos.isValidStoredFilename(photo)) {
     photoSweep.unmarkOrphaned(photo)
   }
-  db.prepare('UPDATE exercises SET photo = ? WHERE id = ?').run(photo, id)
+  savedExercises.update(existing.saved_id, { photo })
 
-  const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+  const updated = savedExercises.getCard(id)
   return parseExerciseRow(updated)
 })
 
@@ -1431,26 +1478,27 @@ function parseChatMessage(row) {
 }
 
 const insertChatMessageStmt = db.prepare(
-  'INSERT INTO chat_messages (exercise_id, role, text, proposals, token_count) VALUES (?, ?, ?, ?, ?)',
+  'INSERT INTO chat_messages (saved_exercise_id, role, text, proposals, token_count) VALUES (?, ?, ?, ?, ?)',
 )
 
-function insertChatMessage(exerciseId, role, text, proposals) {
-  return insertChatMessageStmt.run(exerciseId, role, text, proposals && proposals.length > 0 ? JSON.stringify(proposals) : null, countTokens(text))
+function insertChatMessage(savedId, role, text, proposals) {
+  return insertChatMessageStmt.run(savedId, role, text, proposals && proposals.length > 0 ? JSON.stringify(proposals) : null, countTokens(text))
 }
 
 fastify.get('/api/exercises/:id/chat', async (request) => {
   const { id } = request.params
-  const selectAll = db.prepare('SELECT id, role, text, proposals, created_at FROM chat_messages WHERE exercise_id = ? ORDER BY id ASC')
+  const card = savedExercises.getCard(id)
+  if (!card) return []
 
-  const existing = selectAll.all(id)
+  // By date, not id: a chat can be several older ones joined together.
+  const selectAll = db.prepare('SELECT id, role, text, proposals, created_at FROM chat_messages WHERE saved_exercise_id = ? ORDER BY datetime(created_at), id')
+  const existing = selectAll.all(card.saved_id)
   if (existing.length > 0) return existing.map(parseChatMessage)
+  if (card.deleted_at) return []
 
-  const exercise = db.prepare('SELECT name FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
-  if (!exercise) return []
-
-  const greeting = `Ask me anything about ${exercise.name} — form cues, alternatives, or why it's in your plan.`
-  insertChatMessage(id, 'assistant', greeting, null)
-  return selectAll.all(id).map(parseChatMessage)
+  const greeting = `Ask me anything about ${card.name} — form cues, alternatives, or why it's in your plan.`
+  insertChatMessage(card.saved_id, 'assistant', greeting, null)
+  return selectAll.all(card.saved_id).map(parseChatMessage)
 })
 
 fastify.post('/api/exercises/:id/chat', async (request, reply) => {
@@ -1462,7 +1510,7 @@ fastify.post('/api/exercises/:id/chat', async (request, reply) => {
     return { error: 'text is required' }
   }
 
-  const exercise = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const exercise = savedExercises.getActiveCard(id)
   if (!exercise) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1470,7 +1518,7 @@ fastify.post('/api/exercises/:id/chat', async (request, reply) => {
 
   const selectById = db.prepare('SELECT id, role, text, proposals, created_at FROM chat_messages WHERE id = ?')
 
-  const userResult = insertChatMessage(id, 'user', text.trim(), null)
+  const userResult = insertChatMessage(exercise.saved_id, 'user', text.trim(), null)
   const userMessage = parseChatMessage(selectById.get(userResult.lastInsertRowid))
 
   const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(exercise.user_id)
@@ -1478,7 +1526,7 @@ fastify.post('/api/exercises/:id/chat', async (request, reply) => {
     ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
     : null
 
-  const history = db.prepare('SELECT role, text, token_count FROM chat_messages WHERE exercise_id = ? ORDER BY id ASC').all(id)
+  const history = db.prepare('SELECT role, text, token_count FROM chat_messages WHERE saved_exercise_id = ? ORDER BY datetime(created_at), id').all(exercise.saved_id)
 
   let generated
   try {
@@ -1489,7 +1537,7 @@ fastify.post('/api/exercises/:id/chat', async (request, reply) => {
     return { error: 'Failed to generate reply', userMessage }
   }
 
-  const assistantResult = insertChatMessage(id, 'assistant', generated.text || '', generated.proposals)
+  const assistantResult = insertChatMessage(exercise.saved_id, 'assistant', generated.text || '', generated.proposals)
   const assistantMessage = parseChatMessage(selectById.get(assistantResult.lastInsertRowid))
 
   reply.code(201)
@@ -1518,7 +1566,7 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
   const { id } = request.params
   const { type, payload } = request.body || {}
 
-  const existing = db.prepare('SELECT * FROM exercises WHERE id = ? AND deleted_at IS NULL').get(id)
+  const existing = savedExercises.getActiveCard(id)
   if (!existing) {
     reply.code(404)
     return { error: 'Exercise not found' }
@@ -1530,14 +1578,13 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
     const { sets, reps, weight, duration } = payload || {}
     const parts = diffStatChange(existing, payload || {})
 
-    db.prepare('UPDATE exercises SET sets = ?, reps = ?, weight = ?, duration = ? WHERE id = ?')
-      .run(sets ?? null, reps ?? null, weight ?? null, duration ?? null, id)
+    savedExercises.update(existing.saved_id, { sets: sets ?? null, reps: reps ?? null, weight: weight ?? null, duration: duration ?? null })
 
     const confirmText = parts.length > 0 ? `Updated: ${parts.join(', ')}.` : 'Updated the exercise stats.'
-    const result = insertChatMessage(id, 'assistant', confirmText, null)
+    const result = insertChatMessage(existing.saved_id, 'assistant', confirmText, null)
     const confirmationMessage = parseChatMessage(selectMessageById.get(result.lastInsertRowid))
 
-    const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+    const updated = savedExercises.getCard(id)
     return { updatedExercise: parseExerciseRow(updated), confirmationMessage, historyReset: false }
   }
 
@@ -1560,23 +1607,22 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
 
     let generated
     try {
-      generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle)
+      generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle, swapNames(existing))
     } catch (err) {
       logError('POST /api/exercises/:id/chat/confirm (swap)', new Error(describeOpenAIError(err)))
       reply.code(502)
       return { error: 'Failed to generate replacement exercise' }
     }
 
-    db.prepare(
-      'UPDATE exercises SET name = ?, sets = ?, reps = ?, weight = ?, duration = ?, description = ?, bullets = ?, video_id = ?, category = ?, adjustments = ?, muscles = ? WHERE id = ?',
-    ).run(generated.name, generated.sets ?? null, generated.reps ?? null, generated.weight ?? null, generated.duration ?? null, generated.description, JSON.stringify(generated.bullets), generated.video_id || null, generated.category || null, '[]', JSON.stringify(generated.muscles || []), id)
+    // Same as POST .../swap: only this day changes, the old exercise and its
+    // chat stay saved.
+    const saved = savedExercises.findOrCreate(existing.user_id, generated)
+    savedExercises.pointCardAt(existing.id, saved.id)
 
-    db.prepare('DELETE FROM chat_messages WHERE exercise_id = ?').run(id)
-
-    const result = insertChatMessage(id, 'assistant', `Swapped to ${generated.name}.`, null)
+    const result = insertChatMessage(saved.id, 'assistant', `Swapped to ${saved.name}.`, null)
     const confirmationMessage = parseChatMessage(selectMessageById.get(result.lastInsertRowid))
 
-    const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+    const updated = savedExercises.getCard(id)
     return { updatedExercise: parseExerciseRow(updated), confirmationMessage, historyReset: true }
   }
 
@@ -1591,17 +1637,17 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
     let confirmText
     let confirmProposals = null
     if (videoId) {
-      db.prepare('UPDATE exercises SET video_id = ? WHERE id = ?').run(videoId, id)
+      savedExercises.update(existing.saved_id, { video_id: videoId })
       confirmText = 'Updated the demo video.'
       confirmProposals = [{ id: crypto.randomUUID(), type: 'watch_video', payload: { video_id: videoId } }]
     } else {
       confirmText = "Couldn't find a better video — kept the current one."
     }
 
-    const result = insertChatMessage(id, 'assistant', confirmText, confirmProposals)
+    const result = insertChatMessage(existing.saved_id, 'assistant', confirmText, confirmProposals)
     const confirmationMessage = parseChatMessage(selectMessageById.get(result.lastInsertRowid))
 
-    const updated = db.prepare('SELECT * FROM exercises WHERE id = ?').get(id)
+    const updated = savedExercises.getCard(id)
     return { updatedExercise: parseExerciseRow(updated), confirmationMessage, historyReset: false }
   }
 

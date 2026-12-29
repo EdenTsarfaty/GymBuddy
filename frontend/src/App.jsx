@@ -35,6 +35,7 @@ import HomeBanner from './components/HomeBanner'
 import LogSessionSheet from './components/LogSessionSheet'
 import { API_BASE } from './apiBase'
 import { meowifyDocument } from './meowify'
+import { applyServerCard, isSameExercise, updateShared } from './sharedExercise'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import './App.css'
 
@@ -841,10 +842,11 @@ function App() {
       .then(([exercisesData, plans]) => {
         // Reapply any still-unsent edits on top of the fetched data — if we're
         // offline, this response may be a stale cached one predating the edit.
-        const merged = exercisesData.map((item) => {
-          const pending = pendingEditsRef.current.get(item.id)
-          return pending ? { ...item, ...pending.updates } : item
-        })
+        let merged = exercisesData
+        for (const [id, { updates }] of pendingEditsRef.current) {
+          const edited = merged.find((item) => item.id === id)
+          if (edited) merged = updateShared(merged, edited, updates)
+        }
         setAllExercises(merged)
         const titlesMap = new Map(plans.map((p) => [p.day, p.title]))
         setDayTitles(titlesMap)
@@ -1365,23 +1367,41 @@ function App() {
     if (selectedOccurrenceISO) setHistoryDate(selectedOccurrenceISO)
   }
 
+  // The pending edits made to this card's exercise, from any of its days.
+  function pendingIdsFor(id, pending) {
+    const card = allExercises.find((item) => item.id === id)
+    return [...pending.keys()].filter((otherId) => {
+      if (otherId === id) return true
+      const other = allExercises.find((item) => item.id === otherId)
+      return !!card && !!other && isSameExercise(card, other)
+    })
+  }
+
+  function pendingFieldsFor(id) {
+    return pendingIdsFor(id, pendingEdits).flatMap((otherId) => pendingEdits.get(otherId).changedFields)
+  }
+
+  // `updates` always holds the full set of numbers, so a newer edit replaces
+  // an unsent one for the same exercise, even if that was made on another day.
   function markEditPending(id, updates, changedFields) {
     setPendingEdits((current) => {
       const next = new Map(current)
-      const existing = current.get(id)
-      const mergedFields = existing
-        ? Array.from(new Set([...existing.changedFields, ...changedFields]))
-        : changedFields
-      next.set(id, { updates, changedFields: mergedFields })
+      const mergedFields = new Set(changedFields)
+      for (const otherId of pendingIdsFor(id, current)) {
+        for (const field of current.get(otherId).changedFields) mergedFields.add(field)
+        next.delete(otherId)
+      }
+      next.set(id, { updates, changedFields: [...mergedFields] })
       persistPending(next)
       return next
     })
   }
 
   function updateExercise(id, updates, changedFields = []) {
-    setAllExercises((current) =>
-      current.map((item) => (item.id === id ? { ...item, ...updates } : item)),
-    )
+    setAllExercises((current) => {
+      const edited = current.find((item) => item.id === id)
+      return edited ? updateShared(current, edited, updates) : current
+    })
 
     if (isOffline) {
       markEditPending(id, updates, changedFields)
@@ -1400,9 +1420,10 @@ function App() {
       .then((res) => {
         if (!res.ok) throw new Error('Failed to save')
         setPendingEdits((current) => {
-          if (!current.has(id)) return current
+          const sent = pendingIdsFor(id, current)
+          if (sent.length === 0) return current
           const next = new Map(current)
-          next.delete(id)
+          for (const otherId of sent) next.delete(otherId)
           persistPending(next)
           return next
         })
@@ -1422,17 +1443,13 @@ function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((updated) => {
         if (!updated) return
-        setAllExercises((current) =>
-          current.map((item) => (item.id === id ? updated : item)),
-        )
+        setAllExercises((current) => applyServerCard(current, updated))
       })
       .catch(() => {})
   }
 
   function updateExerciseFromChat(updated) {
-    setAllExercises((current) =>
-      current.map((item) => (item.id === updated.id ? updated : item)),
-    )
+    setAllExercises((current) => applyServerCard(current, updated))
   }
 
   const [planGenerating, setPlanGenerating] = useState(false)
@@ -1610,11 +1627,11 @@ function App() {
       await Promise.all(
         structure.map((dayPlan, dayIndex) =>
           Promise.all(
-            dayPlan.exercises.map(async (exerciseName) => {
+            dayPlan.exercises.map(async (exerciseName, position) => {
               await fetch(`${API_BASE}/api/exercises/generate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ title: exerciseName, day: dayPlan.day, user_id: currentUser.id }),
+                body: JSON.stringify({ title: exerciseName, day: dayPlan.day, user_id: currentUser.id, sort_order: position }),
               })
               setPlanStructure((prev) =>
                 prev.map((d, i) =>
@@ -2263,7 +2280,7 @@ function App() {
                   muscles={item.muscles}
                   sex={userSex}
                   isOffline={isOffline}
-                  pendingFields={pendingEdits.get(item.id)?.changedFields ?? []}
+                  pendingFields={pendingFieldsFor(item.id)}
                   initiallyExpanded={item.id === chatReturnExerciseId}
                   onSave={(updates, changedFields) => updateExercise(item.id, updates, changedFields)}
                   onSwap={(reason, otherText) => swapExercise(item.id, reason, otherText)}

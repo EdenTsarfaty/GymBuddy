@@ -16,7 +16,7 @@ function addDays(dateStr, days) {
 // completion or an earlier-frozen placeholder.
 function rosterDay(userId, day, dateStr) {
   const items = db.prepare(
-    'SELECT id, name, sets, reps, weight, duration FROM exercises WHERE user_id = ? AND day = ? AND deleted_at IS NULL',
+    'SELECT id, name, sets, reps, weight, duration FROM exercise_cards WHERE user_id = ? AND day = ? AND deleted_at IS NULL',
   ).all(userId, day)
   if (items.length === 0) return
 
@@ -57,7 +57,7 @@ function syncRoster(userId) {
 // to again by this.
 function recordCompletion(userId, exerciseId) {
   const exercise = db.prepare(
-    'SELECT id, name, day, sets, reps, weight, duration FROM exercises WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
+    'SELECT id, name, day, sets, reps, weight, duration FROM exercise_cards WHERE id = ? AND user_id = ? AND deleted_at IS NULL',
   ).get(exerciseId, userId)
   if (!exercise) return null
 
@@ -123,7 +123,7 @@ function getDay(userId, dateStr) {
     if (!row.completed_at) return { ...base, stale: false, live: null }
 
     const liveExercise = row.exercise_id
-      ? db.prepare('SELECT * FROM exercises WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(row.exercise_id, userId)
+      ? db.prepare('SELECT * FROM exercise_cards WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(row.exercise_id, userId)
       : null
     const matches = liveExercise && liveExercise.name === row.name
 

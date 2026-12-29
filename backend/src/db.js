@@ -20,57 +20,64 @@ db.exec(`
 db.prepare('INSERT OR IGNORE INTO users (id, name) VALUES (1, ?)').run('Eden')
 db.prepare('INSERT OR IGNORE INTO users (id, name) VALUES (2, ?)').run('Ilya')
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS exercises (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL DEFAULT 1,
-    name        TEXT NOT NULL,
-    day         TEXT NOT NULL,
-    sets        INTEGER,
-    reps        INTEGER,
-    weight      REAL,
-    duration    INTEGER,
-    description TEXT,
-    bullets     TEXT,
-    video_id    TEXT,
-    category    TEXT
-  )
-`)
-try { db.exec('ALTER TABLE exercises ADD COLUMN reps INTEGER') } catch {}
-try { db.exec('ALTER TABLE exercises ADD COLUMN adjustments TEXT') } catch {}
-// Either our own generated filename (an uploaded photo, re-encoded and stored
-// under EXERCISE_PHOTOS_DIR, served via /api/exercise-photos/:filename) or a
-// validated https:// URL rendered directly by the client — never both, never
-// fetched server-side. See streakGuardian.js-adjacent design notes in memory
-// for why the two cases share one column (their value shapes never collide).
-try { db.exec('ALTER TABLE exercises ADD COLUMN photo TEXT') } catch {}
-// Explicit position within a (user_id, day) group — lets manual reordering
-// (Edit Plan's drag handle) persist independently of insertion/id order,
-// which the app previously relied on implicitly. Backfilled once below from
-// existing id order so pre-existing rows keep their current on-screen order.
-try { db.exec('ALTER TABLE exercises ADD COLUMN sort_order INTEGER') } catch {}
-// Soft-delete marker (epoch ms, NULL = active) — deleting an exercise flips
-// this instead of removing the row, so Edit Plan's Undo can restore it
-// exactly (same id, same chat history, same photo file) rather than
-// recreating a lookalike. A background sweep (see exerciseSweep.js)
-// hard-deletes rows past a short grace period once nothing can undo them
-// any more; every read that lists/looks up exercises must exclude rows
-// where this is set.
-try { db.exec('ALTER TABLE exercises ADD COLUMN deleted_at INTEGER') } catch {}
-// JSON array of muscle-highlighter slugs (see MUSCLE_GROUPS in openai.js) —
-// null for exercises created before this existed or entered manually.
-try { db.exec('ALTER TABLE exercises ADD COLUMN muscles TEXT') } catch {}
-{
-  const needsBackfill = db.prepare('SELECT COUNT(*) AS c FROM exercises WHERE sort_order IS NULL').get().c
-  if (needsBackfill > 0) {
-    const rows = db.prepare('SELECT id, user_id, day FROM exercises WHERE sort_order IS NULL ORDER BY user_id, day, id').all()
-    const setSortOrder = db.prepare('UPDATE exercises SET sort_order = ? WHERE id = ?')
-    const nextIndex = new Map()
-    for (const row of rows) {
-      const key = `${row.user_id}|${row.day}`
-      const index = (nextIndex.get(key) ?? -1) + 1
-      nextIndex.set(key, index)
-      setSortOrder.run(index, row.id)
+// Migration 001 splits this table in two (see migrations/001-saved-exercises.js).
+// Everything here that sets up its original columns must only run before that,
+// or it would add the moved columns back.
+const beforeSavedExercises = db.prepare('PRAGMA user_version').get().user_version < 1
+
+if (beforeSavedExercises) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS exercises (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id     INTEGER NOT NULL DEFAULT 1,
+      name        TEXT NOT NULL,
+      day         TEXT NOT NULL,
+      sets        INTEGER,
+      reps        INTEGER,
+      weight      REAL,
+      duration    INTEGER,
+      description TEXT,
+      bullets     TEXT,
+      video_id    TEXT,
+      category    TEXT
+    )
+  `)
+  try { db.exec('ALTER TABLE exercises ADD COLUMN reps INTEGER') } catch {}
+  try { db.exec('ALTER TABLE exercises ADD COLUMN adjustments TEXT') } catch {}
+  // Either our own generated filename (an uploaded photo, re-encoded and stored
+  // under EXERCISE_PHOTOS_DIR, served via /api/exercise-photos/:filename) or a
+  // validated https:// URL rendered directly by the client — never both, never
+  // fetched server-side. See streakGuardian.js-adjacent design notes in memory
+  // for why the two cases share one column (their value shapes never collide).
+  try { db.exec('ALTER TABLE exercises ADD COLUMN photo TEXT') } catch {}
+  // Explicit position within a (user_id, day) group — lets manual reordering
+  // (Edit Plan's drag handle) persist independently of insertion/id order,
+  // which the app previously relied on implicitly. Backfilled once below from
+  // existing id order so pre-existing rows keep their current on-screen order.
+  try { db.exec('ALTER TABLE exercises ADD COLUMN sort_order INTEGER') } catch {}
+  // Soft-delete marker (epoch ms, NULL = active) — deleting an exercise flips
+  // this instead of removing the row, so Edit Plan's Undo can restore it
+  // exactly (same id, same chat history, same photo file) rather than
+  // recreating a lookalike. A background sweep (see exerciseSweep.js)
+  // hard-deletes rows past a short grace period once nothing can undo them
+  // any more; every read that lists/looks up exercises must exclude rows
+  // where this is set.
+  try { db.exec('ALTER TABLE exercises ADD COLUMN deleted_at INTEGER') } catch {}
+  // JSON array of muscle-highlighter slugs (see MUSCLE_GROUPS in openai.js) —
+  // null for exercises created before this existed or entered manually.
+  try { db.exec('ALTER TABLE exercises ADD COLUMN muscles TEXT') } catch {}
+  {
+    const needsBackfill = db.prepare('SELECT COUNT(*) AS c FROM exercises WHERE sort_order IS NULL').get().c
+    if (needsBackfill > 0) {
+      const rows = db.prepare('SELECT id, user_id, day FROM exercises WHERE sort_order IS NULL ORDER BY user_id, day, id').all()
+      const setSortOrder = db.prepare('UPDATE exercises SET sort_order = ? WHERE id = ?')
+      const nextIndex = new Map()
+      for (const row of rows) {
+        const key = `${row.user_id}|${row.day}`
+        const index = (nextIndex.get(key) ?? -1) + 1
+        nextIndex.set(key, index)
+        setSortOrder.run(index, row.id)
+      }
     }
   }
 }
@@ -122,18 +129,20 @@ try { db.exec('ALTER TABLE day_plans ADD COLUMN cardio_type TEXT') } catch {}
 // a local DB that ran it may still carry that orphan column, which is unused.
 try { db.exec('ALTER TABLE day_plans ADD COLUMN planned_duration INTEGER') } catch {}
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS chat_messages (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    exercise_id INTEGER NOT NULL,
-    role        TEXT NOT NULL,
-    text        TEXT NOT NULL,
-    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-  )
-`)
-db.exec('CREATE INDEX IF NOT EXISTS idx_chat_messages_exercise ON chat_messages(exercise_id)')
-try { db.exec('ALTER TABLE chat_messages ADD COLUMN proposals TEXT') } catch {}
-try { db.exec('ALTER TABLE chat_messages ADD COLUMN token_count INTEGER') } catch {}
+if (beforeSavedExercises) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      exercise_id INTEGER NOT NULL,
+      role        TEXT NOT NULL,
+      text        TEXT NOT NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_chat_messages_exercise ON chat_messages(exercise_id)')
+  try { db.exec('ALTER TABLE chat_messages ADD COLUMN proposals TEXT') } catch {}
+  try { db.exec('ALTER TABLE chat_messages ADD COLUMN token_count INTEGER') } catch {}
+}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS workout_log (
@@ -258,6 +267,7 @@ db.exec(`
 
 
 const seedUser = (userId, exercises) => {
+  if (!beforeSavedExercises) return
   const count = db.prepare('SELECT COUNT(*) AS count FROM exercises WHERE user_id = ?').get(userId).count
   if (count > 0) return
   const insert = db.prepare(

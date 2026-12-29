@@ -139,6 +139,21 @@ function buildSystemPrompt(profile, dayTitle) {
   return lines.join('\n')
 }
 
+// Lets the model reuse the user's saved exercises by name. Whether two names
+// mean the same exercise is the model's call; the server only reuses a saved
+// exercise when the name that comes back matches one.
+function savedNamesLines(savedNames) {
+  if (!savedNames || savedNames.length === 0) return []
+  return [
+    '',
+    '## Exercises the user already has',
+    ...savedNames.map((name) => `- ${name}`),
+    '',
+    'First decide which exercises fit best; being on this list is not a reason to pick one. Then, if an exercise you picked is the same as one on the list, write its name exactly as it appears there.',
+    'A different machine or equipment, angle, grip or body position makes it a different exercise (a Lying Leg Curl is not a Seated Leg Curl). Give those their own name.',
+  ]
+}
+
 // ── Plan generation (Stages 1-3) ──────────────────────────────────────────────
 
 function buildPlanningSystemPrompt(profile, settings) {
@@ -235,7 +250,7 @@ const PLAN_EXERCISES_SCHEMA = {
   additionalProperties: false,
 }
 
-async function generatePlanStructure(profile, settings, onLog) {
+async function generatePlanStructure(profile, settings, savedNames, onLog) {
   const system = buildPlanningSystemPrompt(profile, settings)
 
   // ── Stage 1: Free reasoning ───────────────────────────────────────────────
@@ -315,6 +330,8 @@ ${settings.includeWarmUp ? '- The warm-up MUST be the very first exercise in the
 - Main exercises targeting that day's muscle groups
 ${settings.includeStretch ? '- The stretches MUST be the very last exercises in the list, after every main exercise, never interleaved among them — 2–3 stretches for the muscles worked (e.g. "Hip Flexor Stretch", "Lat Stretch", "Quad Stretch")' : ''}
 - Use common, recognisable names ("Bench Press", "Squat", "Lat Pulldown")
+- Write only the exercise name: no sets, reps, durations or notes
+- Never list the same exercise twice on one day. The same exercise on different days must have exactly the same name
 - Order matters: a muscle needs a breather before it's worked again within the same session, so don't stack consecutive exercises for the same muscle back to back — space them out with exercises for a different muscle in between. On a day focused on one major muscle group (e.g. a dedicated Legs day), apply the same idea one level down, at the sub-muscle level (quads, hamstrings, calves, glutes), so consecutive exercises don't repeatedly hit the same sub-muscle.
 
 ## Examples
@@ -326,7 +343,8 @@ ${settings.includeStretch ? '- The stretches MUST be the very last exercises in 
 ["Treadmill Jog", "Goblet Squat", "Dumbbell Bench Press", "Dumbbell Row", "Shoulder Press", "Romanian Deadlift", "Plank", "Hip Flexor Stretch", "Hamstring Stretch"]
 
 ### Legs (intermediate, warm-up, stretch) — sub-muscles alternated
-["Treadmill Jog", "Squat", "Hamstring Curl", "Leg Press", "Romanian Deadlift", "Calf Raise", "Walking Lunge", "Quad Stretch", "Hamstring Stretch"]`,
+["Treadmill Jog", "Squat", "Hamstring Curl", "Leg Press", "Romanian Deadlift", "Calf Raise", "Walking Lunge", "Quad Stretch", "Hamstring Stretch"]
+${savedNamesLines(savedNames).join('\n')}`,
     },
   ]
 
@@ -365,7 +383,7 @@ const DAY_EXERCISES_SCHEMA = {
 // "swap the leg press" means nothing without seeing what's currently
 // there), comments is the user's free-text steer. Neither being present
 // just means a from-scratch refresh of the day.
-async function generateDayExercises(profile, dayTitle, { currentExercises, comments } = {}, onLog) {
+async function generateDayExercises(profile, dayTitle, { currentExercises, comments, savedNames } = {}, onLog) {
   const hasComments = !!(comments && comments.trim())
   const hasCurrent = !!(currentExercises && currentExercises.length > 0)
 
@@ -460,7 +478,10 @@ async function generateDayExercises(profile, dayTitle, { currentExercises, comme
   commitLines.push('- Main exercises targeting this day\'s muscle groups (6–8 for beginners, 8–10 for intermediate/advanced)')
   commitLines.push('- The stretches MUST be the very last exercises, after every main exercise, never interleaved among them — 2–3 stretches for the muscles worked')
   commitLines.push('- Use common, recognisable names ("Bench Press", "Squat", "Lat Pulldown")')
+  commitLines.push('- Write only the exercise name: no sets, reps, durations or notes')
+  commitLines.push('- Never list the same exercise twice')
   commitLines.push('- Order matters: a muscle needs a breather before it\'s worked again within the same session, so don\'t stack consecutive exercises for the same muscle back to back — space them out with exercises for a different muscle in between. On a day focused on one major muscle group, apply the same idea one level down, at the sub-muscle level (quads, hamstrings, calves, glutes), so consecutive exercises don\'t repeatedly hit the same sub-muscle.')
+  commitLines.push(...savedNamesLines(savedNames))
 
   const stage2Messages = [
     ...stage1Messages,
@@ -883,7 +904,9 @@ async function generateExerciseData(title, profile, dayTitle) {
   )
 }
 
-async function generateSwapExercise(exercise, reason, otherText, profile, dayTitle) {
+// `dayNames` are the exercises already on that day, this one included; the
+// replacement must not repeat any of them.
+async function generateSwapExercise(exercise, reason, otherText, profile, dayTitle, { savedNames = [], dayNames = [] } = {}) {
   const REASON_LABELS = {
     hurts:       'This exercise hurts',
     new:         'I want a new exercise',
@@ -902,6 +925,8 @@ async function generateSwapExercise(exercise, reason, otherText, profile, dayTit
     `Instructions: ${exercise.bullets.join(' | ')}`,
     '',
     `The user has asked to replace this exercise for the reason: ${reasonText}.${detailsNote} Find a replacement exercise addressing his concern, while retaining the same muscle groups focus as the original exercise.`,
+    ...(dayNames.length > 0 ? ['', `Already in this workout, so do not pick any of these: ${dayNames.join(', ')}.`] : []),
+    ...savedNamesLines(savedNames.filter((name) => !dayNames.includes(name))),
   ].join('\n')
 
   return runWithTools(

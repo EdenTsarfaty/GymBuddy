@@ -35,6 +35,7 @@ import AiPhotoIcon from './icons/AiPhotoIcon'
 import CloudIcon from './icons/CloudIcon'
 import KebabIcon from './icons/KebabIcon'
 import PlanGeneratingOverlay from './PlanGeneratingOverlay'
+import { isSameExercise, nameKey, updateShared } from '../sharedExercise'
 import XIcon from './icons/XIcon'
 import ChevronLeftIcon from './icons/ChevronLeftIcon'
 
@@ -169,6 +170,17 @@ function groupByDay(exercises) {
     if (groups[ex.day]) groups[ex.day].push({ ...ex, _key: String(ex.id) })
   }
   return groups
+}
+
+const ACTION_ERROR_MS = 6000
+
+function notRenamedMessage(oldName, reason) {
+  return `“${oldName}” wasn't renamed. ${reason}`
+}
+
+// Applies `updates` to an exercise on every day that has it.
+function updateSharedInDraft(draft, card, updates) {
+  return Object.fromEntries(Object.entries(draft).map(([day, items]) => [day, updateShared(items, card, updates)]))
 }
 
 // Shown in the gap above and below whichever card is open for field editing
@@ -893,7 +905,7 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
 // once, on blur, not per keystroke.
 function ExerciseEditPanel({
   item, expanded, onToggleExpanded, onClose, onCommitField, onDelete, onPhotoChange,
-  canUndo, canRedo, onUndo, onRedo, track, pendingCount, showSaved,
+  canUndo, canRedo, onUndo, onRedo, track, pendingCount, showSaved, nameError, onNameTyped,
 }) {
   const [form, setForm] = useState(item)
   const [uploading, setUploading] = useState(false)
@@ -918,7 +930,8 @@ function ExerciseEditPanel({
   const bulletRefs = useRef([])
 
   useEffect(() => {
-    setForm(item)
+    // A rejected name stays in the box, so it can be corrected.
+    setForm(nameError ? { ...item, name: nameError.name } : item)
     setShowUrlInput(false)
     setUrlValue('')
     setShowSearch(false)
@@ -1212,9 +1225,14 @@ function ExerciseEditPanel({
               <span>Name</span>
               <input
                 type="text"
+                className={nameError ? 'is-error' : undefined}
                 value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, name: e.target.value }))
+                  onNameTyped(e.target.value)
+                }}
                 onBlur={(e) => onCommitField('name', e.target.value)}
+                aria-invalid={Boolean(nameError)}
               />
             </label>
             <div className="edit-plan-category-picker">
@@ -1241,6 +1259,7 @@ function ExerciseEditPanel({
               )}
             </div>
           </div>
+          {nameError && <p className="edit-plan-save-error" role="alert">{nameError.message} Choose a different name.</p>}
 
           <div className="edit-plan-field-row edit-plan-stats-row">
             {presentStats.map((key) => (
@@ -1743,6 +1762,22 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   const [selectedKeys, setSelectedKeys] = useState(() => new Set())
   const [sheet, setSheet] = useState(null) // 'move' | 'copy' | null
   const [actionError, setActionError] = useState(null)
+  // Keeps the text on screen while the message animates out.
+  const [lastActionError, setLastActionError] = useState(null)
+  // Goes away on the next tap anywhere, or by itself. On click, not
+  // pointerdown: the list moves up when the message goes, which would shift
+  // the tap's target before it lands.
+  useEffect(() => {
+    if (!actionError) return
+    setLastActionError(actionError)
+    const dismiss = () => setActionError(null)
+    const timer = setTimeout(dismiss, ACTION_ERROR_MS)
+    window.addEventListener('click', dismiss, true)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('click', dismiss, true)
+    }
+  }, [actionError])
   const [showGenerateMenu, setShowGenerateMenu] = useState(false)
   const [showMoreOptions, setShowMoreOptions] = useState(false)
   const [regenerateDayOpen, setRegenerateDayOpen] = useState(false)
@@ -1781,6 +1816,18 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // on. editingKey and selectedKeys can be active independently.
   const [editingKey, setEditingKey] = useState(null)
   const [editPanelExpanded, setEditPanelExpanded] = useState(false)
+  // The name in the open form belongs to another exercise: { key, oldName, name, message }.
+  const [nameError, setNameError] = useState(null)
+  // Which card's fields are on screen right now, for a save that fails after
+  // the panel was closed or moved to another card.
+  const openFormKeyRef = useRef(null)
+  useEffect(() => {
+    openFormKeyRef.current = editPanelExpanded ? editingKey : null
+    // Leaving the form drops the rejected name, so say so where it's visible.
+    // The refusal usually arrives before the tap that closes the panel ends.
+    if (nameError) setActionError(notRenamedMessage(nameError.oldName, nameError.message))
+    setNameError(null)
+  }, [editingKey, editPanelExpanded])
   // Whether the currently-editing card also shows its insert-exercise
   // dividers (add-before/add-after) — true for a normal card tap, false
   // when the edit pane was opened by checking a lone selection checkbox
@@ -1855,7 +1902,12 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, ...payload }),
     }))
-    if (!res.ok) throw new Error('Request failed')
+    if (!res.ok) {
+      const err = new Error('Request failed')
+      // The one failure with something specific to say: the name is taken.
+      if (res.status === 409) err.userMessage = (await res.json().catch(() => null))?.error
+      throw err
+    }
     return res.json()
   }
 
@@ -1936,10 +1988,10 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       body: JSON.stringify({ photo }),
     }))
     if (!res.ok) throw new Error('Revert failed')
-    setDraft((current) => ({
-      ...current,
-      [day]: current[day].map((it) => (it._key === key ? { ...it, photo } : it)),
-    }))
+    setDraft((current) => {
+      const card = current[day].find((it) => it._key === key)
+      return card ? updateSharedInDraft(current, card, { photo }) : current
+    })
   }
 
   // The PUT endpoint rejects a blank title outright — clearing one back to
@@ -2072,11 +2124,11 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
 
       const createdRows = []
       await Promise.all(
-        names.map(async (name) => {
+        names.map(async (name, position) => {
           const res = await track(fetch(`${API_BASE}/api/exercises/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: name, day, user_id: userId }),
+            body: JSON.stringify({ title: name, day, user_id: userId, sort_order: position }),
           }))
           if (res.ok) createdRows.push(await res.json())
           setDayGenStructure((prev) => prev.map((d) => {
@@ -2265,6 +2317,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   async function handleDeleteEditing() {
     if (!editingEntry) return
     const { day, item } = editingEntry
+    setNameError(null)
     setEditingKey(null)
     setEditPanelExpanded(false)
 
@@ -2373,17 +2426,15 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       // edit panel. Best-effort: the exercise itself is already created and
       // real by this point, so a failure here just leaves it photo-less,
       // not undone.
-      if (photoFile) {
+      // A saved exercise that already has a photo keeps it.
+      if (photoFile && !created.photo) {
         try {
           const body = new FormData()
           body.append('file', photoFile)
           const res = await track(fetch(`${API_BASE}/api/exercises/${created.id}/photo`, { method: 'POST', body }))
           if (res.ok) {
             const updated = await res.json()
-            setDraft((current) => ({
-              ...current,
-              [day]: current[day].map((it) => (it._key === created._key ? { ...it, photo: updated.photo } : it)),
-            }))
+            setDraft((current) => updateSharedInDraft(current, created, { photo: updated.photo }))
           }
         } catch {
           // Silently no-op — the exercise stays photo-less, addable manually.
@@ -2395,6 +2446,34 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     }
   }
 
+  // Refreshed whenever a card is opened. If it can't load, the server still
+  // refuses a taken name on save.
+  const [savedNames, setSavedNames] = useState([])
+  useEffect(() => {
+    if (!editingKey) return
+    let stale = false
+    fetch(`${API_BASE}/api/saved-exercises?user_id=${userId}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Request failed'))))
+      .then((rows) => { if (!stale) setSavedNames(rows) })
+      .catch(() => {})
+    return () => { stale = true }
+  }, [editingKey, userId])
+
+  // Marks the name as taken, or clears the mark, without saving anything.
+  // Returns whether it's taken. A card that isn't created yet may use a saved
+  // name: it then becomes that exercise.
+  function checkTypedName(value) {
+    const item = editingEntry?.item
+    const key = nameKey(value)
+    const holder = item?.id != null && key
+      ? savedNames.find((saved) => saved.id !== item.saved_id && nameKey(saved.name) === key)
+      : null
+    setNameError(holder
+      ? { key: item._key, oldName: item.name, name: value, message: `Another exercise is already called “${holder.name}”.` }
+      : null)
+    return Boolean(holder)
+  }
+
   // Not-yet-created items (id == null — a blank manual entry, or one that
   // failed to create) only stage locally until they have a name; the first
   // non-empty name commit is what actually creates the exercise. Every other
@@ -2402,6 +2481,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   async function commitEditField(field, value) {
     if (!editingEntry) return
     const { day, item } = editingEntry
+    setActionError(null)
+    if (field === 'name' && checkTypedName(value)) return
     const unchanged = field === 'bullets'
       ? JSON.stringify(item.bullets) === JSON.stringify(value)
       : item[field] === value
@@ -2425,15 +2506,25 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       return
     }
 
-    const before = draft[day]
-    const after = before.map((it) => (it._key === editingKey ? nextItem : it))
-    setDraft((current) => ({ ...current, [day]: after }))
+    // Every day with this exercise changes, so they all go in the undo entry.
+    const next = updateSharedInDraft(draft, item, { [field]: value })
+    const days = {}
+    for (const d of WEEKDAYS) {
+      if (draft[d].some((it) => isSameExercise(it, item))) days[d] = { before: draft[d], after: next[d] }
+    }
+    setDraft((current) => updateSharedInDraft(current, item, { [field]: value }))
     try {
-      await persistPlan({ updates: [toUpdatePayload(nextItem, day, before.findIndex((it) => it._key === editingKey))] })
-      pushUndo({ kind: 'fields', days: { [day]: { before, after } } })
-    } catch {
-      setDraft((current) => ({ ...current, [day]: before }))
-      setActionError("Couldn't save that change — check your connection and try again.")
+      await persistPlan({ updates: [toUpdatePayload(nextItem, day, draft[day].findIndex((it) => it._key === editingKey))] })
+      pushUndo({ kind: 'fields', days })
+    } catch (err) {
+      setDraft((current) => updateSharedInDraft(current, item, { [field]: item[field] }))
+      if (!err.userMessage) {
+        setActionError("Couldn't save that change — check your connection and try again.")
+      } else if (openFormKeyRef.current === item._key) {
+        setNameError({ key: item._key, oldName: item.name, name: value, message: err.userMessage })
+      } else {
+        setActionError(notRenamedMessage(item.name, err.userMessage))
+      }
     }
   }
 
@@ -2448,10 +2539,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     if (!editingEntry) return
     const { day, item } = editingEntry
     const before = item.photo
-    setDraft((current) => ({
-      ...current,
-      [day]: current[day].map((it) => (it._key === editingKey ? { ...it, photo } : it)),
-    }))
+    setDraft((current) => updateSharedInDraft(current, item, { photo }))
     if (before !== photo) {
       pushUndo({ kind: 'photo', id: item.id, day, key: editingKey, before, after: photo })
     }
@@ -3229,7 +3317,11 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
         </div>
       )}
 
-      {actionError && <p className="edit-plan-save-error">{actionError}</p>}
+      <div className={`edit-plan-action-error ${actionError ? 'is-visible' : ''}`} role="alert" aria-hidden={!actionError}>
+        <div className="edit-plan-action-error-clip">
+          <p className="edit-plan-save-error">{actionError || lastActionError}</p>
+        </div>
+      </div>
 
       <div className={`edit-plan-list ${editingEntry ? 'has-edit-panel' : ''}`}>
         {importExportMode ? (
@@ -3418,6 +3510,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
           onToggleExpanded={() => setEditPanelExpanded((v) => !v)}
           onClose={closeEditPanel}
           onCommitField={commitEditField}
+          nameError={nameError?.key === editingKey ? nameError : null}
+          onNameTyped={checkTypedName}
           onDelete={handleDeleteEditing}
           onPhotoChange={handlePhotoChange}
           canUndo={undoStack.length > 0}
