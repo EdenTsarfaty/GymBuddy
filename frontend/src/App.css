@@ -51,6 +51,51 @@
   margin-bottom: 28px;
 }
 
+/* Homescreen has no logo: the day and its title take the left edge. */
+.page-header.is-home {
+  grid-template-columns: 1fr auto;
+}
+
+.page-header.is-home .plan-picker {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.page-header.is-home .header-actions {
+  grid-column: 2;
+}
+
+.page-header.is-home .today,
+.page-header.is-home .catchup-mobile-label {
+  align-items: flex-start;
+  text-align: left;
+}
+
+/* Menus hang from the picker's left edge, as centring them on a left-aligned
+   title would push them off screen. */
+.page-header.is-home .plan-menu {
+  left: 0;
+  transform: none;
+  animation-name: plan-menu-in-left;
+}
+
+/* The back button sits outside the menu, so it moves to the side with room. */
+.page-header.is-home .plan-menu-back {
+  left: auto;
+  right: -38px;
+}
+
+@keyframes plan-menu-in-left {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .page-logo {
   position: absolute;
   left: 0;

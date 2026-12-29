@@ -1733,7 +1733,7 @@ function App() {
         preload="none"
       />
       {view !== 'editPlan' && (
-      <header className="page-header">
+      <header className={`page-header ${['chat', 'timer', 'workoutProfile', 'settings'].includes(view) ? '' : 'is-home'}`}>
         {view === 'chat' || view === 'timer' || view === 'workoutProfile' ? (
           <>
             <button
@@ -1752,13 +1752,15 @@ function App() {
           </>
         ) : (
           <>
-        <button type="button" className="logo-btn" onClick={handleLogoTap} aria-label="GymBuddy logo">
-          <Logo
-            key={logoSpinToken}
-            height={64}
-            className={`page-logo ${logoSpinToken > 0 ? 'is-spinning' : ''}`}
-          />
-        </button>
+        {view === 'settings' && (
+          <button type="button" className="logo-btn" onClick={handleLogoTap} aria-label="GymBuddy logo">
+            <Logo
+              key={logoSpinToken}
+              height={64}
+              className={`page-logo ${logoSpinToken > 0 ? 'is-spinning' : ''}`}
+            />
+          </button>
+        )}
 
         {view === 'settings' ? (
           <div className="plan-picker">
