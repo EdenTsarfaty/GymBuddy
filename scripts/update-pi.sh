@@ -46,7 +46,8 @@ main() {
   trap - EXIT
   sudo systemctl start "$service"
   sleep 5
-  sudo journalctl -u "$service" --since "$since" --no-pager
+  # --all: without it, coloured log lines show up as "[81B blob data]".
+  sudo journalctl -u "$service" --since "$since" --no-pager --all
 
   if ! systemctl is-active --quiet "$service"; then
     echo "==> $service is NOT running. See the log above." >&2
