@@ -299,4 +299,7 @@ seedUser(1, [
   },
 ])
 
+// After the schema above, and before any other module prepares statements.
+require('./migrate').runMigrations(db)
+
 module.exports = db
