@@ -5,7 +5,7 @@ const db = require('./db')
 const { generateExerciseData, generateSwapExercise, generatePlanStructure, generateDayExercises, generateChatReply, findVideoForExercise, searchYouTube, checkOpenAIHealth, describeOpenAIError, identifyExerciseFromPhoto, DEFAULT_CONTEXT_WINDOW } = require('./openai')
 const { writeLLMLog, logRequest, logError, logInfo, logWarn, logCli, logCliBlock, logStartup, cli } = require('./logger')
 const { maybeBackupDatabase } = require('./backup')
-const { maybeSyncExerciseNames } = require('./wgerSync')
+const { maybeSyncExerciseNames, exerciseNamesPath } = require('./wgerSync')
 const { sweepDeletedExercises } = require('./exerciseSweep')
 const photoSweep = require('./photoSweep')
 const { countTokens } = require('./tokenizer')
@@ -25,8 +25,7 @@ const { resolveMusicLink, MusicLinkError } = require('./musicLinks')
 // request time — used to ground/autocomplete Edit Plan's "Title search"
 // add-exercise mode against real, community-vetted exercise names rather
 // than trusting free-text alone.
-const EXERCISE_NAMES_PATH = path.join(__dirname, 'data', 'exerciseNames.json')
-let EXERCISE_NAMES = JSON.parse(fs.readFileSync(EXERCISE_NAMES_PATH, 'utf-8'))
+let EXERCISE_NAMES = JSON.parse(fs.readFileSync(exerciseNamesPath(), 'utf-8'))
 
 // Both of these internally no-op unless enough time has passed since their
 // last real run (3 days for backups, 7 for the wger sync), so a daily timer
@@ -41,7 +40,7 @@ setInterval(maybeBackupDatabase, 24 * 60 * 60 * 1000)
 // anything changed (see wgerSync.js).
 function runExerciseNameSync() {
   maybeSyncExerciseNames().then((changed) => {
-    if (changed) EXERCISE_NAMES = JSON.parse(fs.readFileSync(EXERCISE_NAMES_PATH, 'utf-8'))
+    if (changed) EXERCISE_NAMES = JSON.parse(fs.readFileSync(exerciseNamesPath(), 'utf-8'))
   })
 }
 runExerciseNameSync()

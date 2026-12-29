@@ -2,9 +2,19 @@ const fs = require('fs')
 const path = require('path')
 const { logInfo, logWarn } = require('./logger')
 
-const DATA_DIR = path.join(__dirname, 'data')
-const NAMES_PATH = path.join(DATA_DIR, 'exerciseNames.json')
-const META_PATH = path.join(DATA_DIR, 'exerciseNames.meta.json')
+// src/data holds the starting set that ships with the repo. Refreshed copies go
+// to the (gitignored) runtime data folder, so a sync never dirties the checkout.
+const BUNDLED_DIR = path.join(__dirname, 'data')
+const RUNTIME_DIR = path.join(__dirname, '..', 'data')
+const NAMES_PATH = path.join(RUNTIME_DIR, 'exerciseNames.json')
+const META_PATH = path.join(RUNTIME_DIR, 'exerciseNames.meta.json')
+
+// The refreshed copy if there is one, otherwise the bundled one.
+function readablePath(runtimePath) {
+  return fs.existsSync(runtimePath) ? runtimePath : path.join(BUNDLED_DIR, path.basename(runtimePath))
+}
+
+const exerciseNamesPath = () => readablePath(NAMES_PATH)
 const SYNC_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 const ENGLISH_LANGUAGE_ID = 2
@@ -13,7 +23,7 @@ const WGER_TRANSLATIONS_URL = 'https://wger.de/api/v2/exercise-translation/'
 
 function readMeta() {
   try {
-    return JSON.parse(fs.readFileSync(META_PATH, 'utf-8'))
+    return JSON.parse(fs.readFileSync(readablePath(META_PATH), 'utf-8'))
   } catch {
     return null
   }
@@ -25,7 +35,7 @@ function writeMeta(meta) {
 
 function readNames() {
   try {
-    return JSON.parse(fs.readFileSync(NAMES_PATH, 'utf-8'))
+    return JSON.parse(fs.readFileSync(exerciseNamesPath(), 'utf-8'))
   } catch {
     return []
   }
@@ -64,7 +74,7 @@ async function fetchAllEnglishNames() {
 // Cheap path: if wger's total translation count hasn't moved since the last
 // sync, skip the full paginated download entirely. Otherwise it downloads
 // and filters the complete set exactly like the original Phase 5 bundling
-// did, and only rewrites exerciseNames.json if the resulting name list
+// did, and only writes a new exerciseNames.json if the resulting name list
 // actually differs. Returns true if the file on disk changed, so the caller
 // can reload its in-memory copy.
 async function maybeSyncExerciseNames() {
@@ -107,4 +117,4 @@ async function maybeSyncExerciseNames() {
   }
 }
 
-module.exports = { maybeSyncExerciseNames }
+module.exports = { maybeSyncExerciseNames, exerciseNamesPath }
