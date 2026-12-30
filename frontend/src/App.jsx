@@ -39,7 +39,7 @@ import { applyServerCard, isSameExercise, updateShared } from './sharedExercise'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import './App.css'
 
-const APP_VERSION = 'RC 0.9.0'
+const APP_VERSION = 'RC 0.10.0'
 // Vertical slots for the nyan-cat-crossing easter egg (see the spawn effect
 // near handleLogoTap) — a new cat claims a random *free* slot (with a bit
 // of jitter added on top so it's not perfectly on the gridline) and holds
