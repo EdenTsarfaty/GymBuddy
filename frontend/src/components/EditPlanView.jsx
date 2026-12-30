@@ -21,6 +21,7 @@ import CheckIcon from './icons/CheckIcon'
 import EditFieldIcon from './icons/EditFieldIcon'
 import PlusIcon from './icons/PlusIcon'
 import ChevronUpIcon from './icons/ChevronUpIcon'
+import CalendarIcon from './icons/CalendarIcon'
 import CameraIcon from './icons/CameraIcon'
 import UploadIcon from './icons/UploadIcon'
 import DownloadIcon from './icons/DownloadIcon'
@@ -35,7 +36,7 @@ import AiPhotoIcon from './icons/AiPhotoIcon'
 import CloudIcon from './icons/CloudIcon'
 import KebabIcon from './icons/KebabIcon'
 import PlanGeneratingOverlay from './PlanGeneratingOverlay'
-import { isSameExercise, nameKey, updateShared } from '../sharedExercise'
+import { isSameExercise, nameKey, searchSaved, updateShared } from '../sharedExercise'
 import XIcon from './icons/XIcon'
 import ChevronLeftIcon from './icons/ChevronLeftIcon'
 
@@ -173,6 +174,38 @@ function groupByDay(exercises) {
 }
 
 const ACTION_ERROR_MS = 6000
+
+function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
+  const [title, setTitle] = useState(dayTitle)
+  return (
+    <RegenerateModal
+      heading="Regenerate day"
+      includeLabel="Include current day plan"
+      placeholder="e.g. swap the leg press, add more back volume…"
+      onClose={onClose}
+      onConfirm={(options) => onConfirm({ ...options, title: title.trim() })}
+    >
+      <div className="regen-row">
+        <span className="regen-label">Day title</span>
+        <input
+          type="text"
+          className="regen-day-title-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="e.g. Back and Biceps"
+        />
+      </div>
+    </RegenerateModal>
+  )
+}
+
+const EXERCISE_THINKING_SENTENCES = [
+  'Going over the exercise...',
+  'Reading your comments...',
+  'Looking for a good video...',
+  'Writing the instructions...',
+  'Almost there...',
+]
 
 function notRenamedMessage(oldName, reason) {
   return `“${oldName}” wasn't renamed. ${reason}`
@@ -314,13 +347,45 @@ async function resizeForUpload(file) {
   }
 }
 
-function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
+// The user's saved exercises, reloaded whenever `refreshKey` changes and not
+// loaded while it's null. Empty if they can't be loaded: the server still
+// enforces its own rules on save.
+function useSavedExercises(userId, refreshKey) {
+  const [saved, setSaved] = useState([])
+  useEffect(() => {
+    if (refreshKey == null) return
+    let stale = false
+    fetch(`${API_BASE}/api/saved-exercises?user_id=${userId}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Request failed'))))
+      .then((rows) => { if (!stale) setSaved(rows) })
+      .catch(() => {})
+    return () => { stale = true }
+  }, [userId, refreshKey])
+  return saved
+}
+
+function joinNames(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+function statsText({ sets, reps, weight, duration }) {
+  return [
+    sets > 0 && reps > 0 ? `${sets}×${reps}` : null,
+    duration != null ? formatDuration(duration) : weight != null ? `${Math.round(weight)} kg` : null,
+  ].filter(Boolean).join('  ')
+}
+
+// `dayExercises` is what's on the day now. `onConfirmed` gets the exercise's
+// details, the photo it was identified from (or null) and whether it was
+// already saved.
+function PendingAddCard({ onManual, onConfirmed, day, dayExercises, userId }) {
   const [mode, setMode] = useState(null) // null | 'title-search' | 'photo-search'
   const [query, setQuery] = useState('')
   const [suggestions, setSuggestions] = useState([])
   const [searching, setSearching] = useState(false)
   const [titleGenerating, setTitleGenerating] = useState(false)
   const [titleError, setTitleError] = useState('')
+  const savedExercises = useSavedExercises(userId, mode)
   const debounceRef = useRef(null)
 
   // 'pick' (upload/camera buttons) -> 'uploading' (identify-photo in
@@ -358,7 +423,17 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
 
   function handleQueryChange(value) {
     setQuery(value)
+    setTitleError('')
     runQuery(value)
+  }
+
+  function findSaved(name) {
+    const key = nameKey(name)
+    return savedExercises.find((saved) => nameKey(saved.name) === key)
+  }
+
+  function isOnDay(saved) {
+    return dayExercises.some((item) => item.saved_id === saved.id)
   }
 
   function closeTitleSearch() {
@@ -371,15 +446,16 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
 
   // Picking a suggestion (or confirming the raw typed text) generates the
   // exercise the same way Photo search's confirm step does, then hands it to
-  // the same onPhotoConfirmed callback — the parent (handlePhotoAdd) doesn't
+  // the same onConfirmed callback — the parent (handleConfirmedAdd) doesn't
   // care where `generated` came from, and just no-ops the photo-attach step
-  // when photoFile is null.
+  // when photoFile is null. A saved exercise comes back without an AI call.
   async function confirmTitleSearch(name) {
     const trimmed = name.trim()
     if (!trimmed) return
     clearTimeout(debounceRef.current)
+    const saved = findSaved(trimmed)
     setTitleError('')
-    setTitleGenerating(true)
+    setTitleGenerating(!saved)
     try {
       const res = await fetch(`${API_BASE}/api/exercises/generate-preview`, {
         method: 'POST',
@@ -388,9 +464,9 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
       })
       if (!res.ok) throw new Error()
       const generated = await res.json()
-      onPhotoConfirmed(generated, null)
+      onConfirmed(generated, null, !!saved)
     } catch {
-      setTitleError("Couldn't generate exercise data — try again.")
+      setTitleError(saved ? "Couldn't add it — try again." : "Couldn't generate exercise data — try again.")
       setTitleGenerating(false)
     }
   }
@@ -415,7 +491,7 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
       const data = await res.json()
       setPhotoName(data.name || '')
       // Kept so the exact photo used to identify this exercise becomes its
-      // saved photo too once confirmed (see onPhotoConfirmed) — no reason to
+      // saved photo too once confirmed (see onConfirmed) — no reason to
       // make the user upload the same picture twice.
       setPhotoFile(resized)
       setPhotoStep('confirm')
@@ -455,6 +531,7 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
 
   async function confirmPhotoName() {
     if (!photoName.trim()) return
+    const saved = findSaved(photoName)
     setPhotoError('')
     setPhotoStep('generating')
     try {
@@ -465,7 +542,7 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
       })
       if (!res.ok) throw new Error()
       const generated = await res.json()
-      onPhotoConfirmed(generated, photoFile)
+      onConfirmed(generated, photoFile, !!saved)
     } catch {
       setPhotoError("Couldn't generate exercise data — try again.")
       setPhotoStep('confirm')
@@ -473,6 +550,10 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
   }
 
   if (mode === 'title-search') {
+    const matches = searchSaved(savedExercises, query)
+    const newNames = searching ? [] : suggestions.filter((name) => !findSaved(name))
+    const queryKey = nameKey(query)
+    const canCreate = !findSaved(query) && !newNames.some((name) => nameKey(name) === queryKey)
     return (
       <div className="edit-plan-card edit-plan-pending-add edit-plan-pending-search">
         <button type="button" className="edit-plan-pending-back" onClick={closeTitleSearch} aria-label="Back">
@@ -493,31 +574,51 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
           {titleError && <div className="edit-plan-pending-suggestion-status">{titleError}</div>}
           {!titleGenerating && query.trim() && (
             <div className="edit-plan-pending-suggestions">
-              <button
-                type="button"
-                className="edit-plan-pending-suggestion"
-                onClick={() => confirmTitleSearch(query)}
-              >
-                {query.trim()}
-              </button>
-              {searching ? (
-                <div className="edit-plan-pending-suggestion-status">Searching…</div>
-              ) : (
-                suggestions
-                  .filter((name) => name.trim().toLowerCase() !== query.trim().toLowerCase())
-                  .map((name) => {
-                    const { pre, match, post } = splitSuggestionMatch(name, query)
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        className="edit-plan-pending-suggestion"
-                        onClick={() => confirmTitleSearch(name)}
-                      >
-                        <strong>{pre}</strong>{match}<strong>{post}</strong>
-                      </button>
-                    )
-                  })
+              {matches.map((saved) => {
+                const { pre, match, post } = splitSuggestionMatch(saved.name, query)
+                return (
+                  <button
+                    key={saved.id}
+                    type="button"
+                    className="edit-plan-pending-suggestion is-saved"
+                    onClick={() => confirmTitleSearch(saved.name)}
+                  >
+                    <span className="edit-plan-pending-suggestion-text">
+                      <span><strong>{pre}</strong>{match}<strong>{post}</strong></span>
+                      <span className="edit-plan-pending-suggestion-stats">
+                        {[statsText(saved), isOnDay(saved) && 'Already on this day'].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <span className="edit-plan-saved-tag">Saved</span>
+                  </button>
+                )
+              })}
+              {matches.length > 0 && (searching || newNames.length > 0 || canCreate) && (
+                <div className="edit-plan-pending-suggestions-divider" />
+              )}
+              {searching && <div className="edit-plan-pending-suggestion-status">Searching…</div>}
+              {newNames.map((name) => {
+                const { pre, match, post } = splitSuggestionMatch(name, query)
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className="edit-plan-pending-suggestion"
+                    onClick={() => confirmTitleSearch(name)}
+                  >
+                    <strong>{pre}</strong>{match}<strong>{post}</strong>
+                  </button>
+                )
+              })}
+              {canCreate && (
+                <button
+                  type="button"
+                  className="edit-plan-pending-suggestion is-create"
+                  onClick={() => confirmTitleSearch(query)}
+                >
+                  <GenerateIcon size={16} />
+                  <span>Create “{query.trim()}”</span>
+                </button>
               )}
             </div>
           )}
@@ -544,7 +645,10 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
               type="text"
               className="edit-plan-pending-search-input"
               value={photoName}
-              onChange={(e) => setPhotoName(e.target.value)}
+              onChange={(e) => {
+                setPhotoName(e.target.value)
+                setPhotoError('')
+              }}
               disabled={photoStep === 'generating'}
               autoFocus
             />
@@ -634,7 +738,7 @@ function PendingAddCard({ onManual, onPhotoConfirmed, day, userId }) {
   )
 }
 
-function SortableCard({ item, selected, editing, onToggleSelect, onOpenEdit, onManualAdd, onPhotoAdd, userId, readOnly }) {
+function SortableCard({ item, selected, editing, onToggleSelect, onOpenEdit, onManualAdd, onConfirmedAdd, dayExercises, userId, readOnly }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item._key,
     disabled: item.isPendingAdd || readOnly,
@@ -650,8 +754,9 @@ function SortableCard({ item, selected, editing, onToggleSelect, onOpenEdit, onM
       <div ref={setNodeRef} style={style}>
         <PendingAddCard
           onManual={() => onManualAdd(item._key)}
-          onPhotoConfirmed={(generated, photoFile) => onPhotoAdd(item._key, generated, photoFile)}
+          onConfirmed={(generated, photoFile, wasSaved) => onConfirmedAdd(item._key, generated, photoFile, wasSaved)}
           day={item.day}
+          dayExercises={dayExercises}
           userId={userId}
         />
       </div>
@@ -825,8 +930,9 @@ function DayPickerSheet({ title, currentDay, dayTitles, dayCardioTypes, draft, o
 // leg press" mean nothing to the model without seeing what's currently
 // there, and even without comments, showing the current list steers the
 // regeneration away from landing on a near-identical plan by accident.
-function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
-  const [title, setTitle] = useState(dayTitle)
+// The window behind both Regenerate day and Regenerate exercise. `children`
+// are extra rows at the top.
+function RegenerateModal({ heading, includeLabel, placeholder, children, onClose, onConfirm }) {
   const [includeCurrent, setIncludeCurrent] = useState(true)
   const [comments, setComments] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -834,7 +940,7 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
   async function handleConfirm() {
     setGenerating(true)
     try {
-      await onConfirm({ title: title.trim(), includeCurrent, comments: comments.trim() })
+      await onConfirm({ includeCurrent, comments: comments.trim() })
     } finally {
       setGenerating(false)
     }
@@ -845,20 +951,11 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
       <div className="modal-wrap" onMouseDown={(e) => e.stopPropagation()}>
         <button className="modal-close-btn" onClick={onClose} aria-label="Close">✕</button>
         <div className="modal-box regen-modal">
-          <h2 className="regen-title">Regenerate day</h2>
+          <h2 className="regen-title">{heading}</h2>
           <div className="regen-rows">
+            {children}
             <div className="regen-row">
-              <span className="regen-label">Day title</span>
-              <input
-                type="text"
-                className="regen-day-title-input"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Back and Biceps"
-              />
-            </div>
-            <div className="regen-row">
-              <span className="regen-label">Include current day plan</span>
+              <span className="regen-label">{includeLabel}</span>
               <button
                 type="button"
                 className="theme-toggle-pill beginner-toggle-pill"
@@ -880,7 +977,7 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
               <span>Comments (optional)</span>
               <textarea
                 rows={3}
-                placeholder="e.g. swap the leg press, add more back volume…"
+                placeholder={placeholder}
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
               />
@@ -905,7 +1002,7 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
 // once, on blur, not per keystroke.
 function ExerciseEditPanel({
   item, expanded, onToggleExpanded, onClose, onCommitField, onDelete, onPhotoChange,
-  canUndo, canRedo, onUndo, onRedo, track, pendingCount, showSaved, nameError, onNameTyped,
+  canUndo, canRedo, onUndo, onRedo, track, pendingCount, showSaved, nameError, onNameTyped, sharedNote, onRegenerate,
 }) {
   const [form, setForm] = useState(item)
   const [uploading, setUploading] = useState(false)
@@ -1205,6 +1302,12 @@ function ExerciseEditPanel({
               </span>
             </div>
             <div className="edit-plan-edit-form-header-actions">
+              {/* Only once it exists: a new card has no name to go by yet. */}
+              {item.id != null && (
+                <button type="button" className="edit-plan-icon-btn" onClick={onRegenerate} aria-label="Regenerate exercise">
+                  <GenerateIcon size={17} />
+                </button>
+              )}
               <button type="button" className="edit-plan-icon-btn" onClick={onDelete} aria-label="Delete exercise">
                 <TrashIcon size={17} />
               </button>
@@ -1260,6 +1363,12 @@ function ExerciseEditPanel({
             </div>
           </div>
           {nameError && <p className="edit-plan-save-error" role="alert">{nameError.message} Choose a different name.</p>}
+          {sharedNote && (
+            <div className="edit-plan-also-on">
+              <CalendarIcon size={18} />
+              <p>{sharedNote}</p>
+            </div>
+          )}
 
           <div className="edit-plan-field-row edit-plan-stats-row">
             {presentStats.map((key) => (
@@ -1781,6 +1890,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   const [showGenerateMenu, setShowGenerateMenu] = useState(false)
   const [showMoreOptions, setShowMoreOptions] = useState(false)
   const [regenerateDayOpen, setRegenerateDayOpen] = useState(false)
+  const [regenerateExerciseOpen, setRegenerateExerciseOpen] = useState(false)
+  const [exerciseGenerating, setExerciseGenerating] = useState(false)
   const [dayGenerating, setDayGenerating] = useState(false)
   const [dayGenPhase, setDayGenPhase] = useState('thinking')
   const [dayGenStructure, setDayGenStructure] = useState(null)
@@ -2407,7 +2518,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // Also attaches photoFile (the same photo that was used to identify it) as
   // the new exercise's saved photo. Opens straight in the field-edit panel
   // so the user can keep refining it, same as manual/title-search adds.
-  async function handlePhotoAdd(key, generated, photoFile) {
+  // A saved exercise is already set up, so it only joins the list.
+  async function handleConfirmedAdd(key, generated, photoFile, wasSaved) {
     const found = findItem(key)
     if (!found) return
     const { day, item } = found
@@ -2418,8 +2530,10 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     }))
     try {
       const created = await createExercise(day, stagedItem)
-      setEditingKey(created._key)
-      setEditPanelExpanded(true)
+      if (!wasSaved) {
+        setEditingKey(created._key)
+        setEditPanelExpanded(true)
+      }
 
       // The same photo used to identify this exercise becomes its saved
       // photo too — no reason to make the user upload it again from the
@@ -2446,27 +2560,16 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     }
   }
 
-  // Refreshed whenever a card is opened. If it can't load, the server still
-  // refuses a taken name on save.
-  const [savedNames, setSavedNames] = useState([])
-  useEffect(() => {
-    if (!editingKey) return
-    let stale = false
-    fetch(`${API_BASE}/api/saved-exercises?user_id=${userId}`)
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Request failed'))))
-      .then((rows) => { if (!stale) setSavedNames(rows) })
-      .catch(() => {})
-    return () => { stale = true }
-  }, [editingKey, userId])
+  const savedExercises = useSavedExercises(userId, editingKey)
 
   // Marks the name as taken, or clears the mark, without saving anything.
   // Returns whether it's taken. A card that isn't created yet may use a saved
-  // name: it then becomes that exercise.
+  // name, which puts that exercise on the day.
   function checkTypedName(value) {
     const item = editingEntry?.item
     const key = nameKey(value)
     const holder = item?.id != null && key
-      ? savedNames.find((saved) => saved.id !== item.saved_id && nameKey(saved.name) === key)
+      ? savedExercises.find((saved) => saved.id !== item.saved_id && nameKey(saved.name) === key)
       : null
     setNameError(holder
       ? { key: item._key, oldName: item.name, name: value, message: `Another exercise is already called “${holder.name}”.` }
@@ -2506,18 +2609,9 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       return
     }
 
-    // Every day with this exercise changes, so they all go in the undo entry.
-    const next = updateSharedInDraft(draft, item, { [field]: value })
-    const days = {}
-    for (const d of WEEKDAYS) {
-      if (draft[d].some((it) => isSameExercise(it, item))) days[d] = { before: draft[d], after: next[d] }
-    }
-    setDraft((current) => updateSharedInDraft(current, item, { [field]: value }))
     try {
-      await persistPlan({ updates: [toUpdatePayload(nextItem, day, draft[day].findIndex((it) => it._key === editingKey))] })
-      pushUndo({ kind: 'fields', days })
+      await saveShared(day, item, { [field]: value })
     } catch (err) {
-      setDraft((current) => updateSharedInDraft(current, item, { [field]: item[field] }))
       if (!err.userMessage) {
         setActionError("Couldn't save that change — check your connection and try again.")
       } else if (openFormKeyRef.current === item._key) {
@@ -2526,6 +2620,60 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
         setActionError(notRenamedMessage(item.name, err.userMessage))
       }
     }
+  }
+
+  // Changes an exercise's fields on every day that has it, as one undo step.
+  // Puts the old values back and throws if it can't be saved.
+  async function saveShared(day, item, updates) {
+    const next = updateSharedInDraft(draft, item, updates)
+    const days = {}
+    for (const d of WEEKDAYS) {
+      if (draft[d].some((it) => isSameExercise(it, item))) days[d] = { before: draft[d], after: next[d] }
+    }
+    setDraft((current) => updateSharedInDraft(current, item, updates))
+    try {
+      await persistPlan({ updates: [toUpdatePayload({ ...item, ...updates }, day, draft[day].findIndex((it) => it._key === item._key))] })
+    } catch (err) {
+      const before = Object.fromEntries(Object.keys(updates).map((field) => [field, item[field]]))
+      setDraft((current) => updateSharedInDraft(current, item, before))
+      throw err
+    }
+    pushUndo({ kind: 'fields', days })
+  }
+
+  // New details from the AI for the open exercise. Its name, photo,
+  // adjustments and chat stay.
+  async function handleRegenerateExerciseConfirm({ includeCurrent, comments }) {
+    setRegenerateExerciseOpen(false)
+    if (!editingEntry) return
+    const { day, item } = editingEntry
+    setExerciseGenerating(true)
+    try {
+      const res = await track(fetch(`${API_BASE}/api/exercises/generate-preview`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: item.name, day, user_id: userId, regenerate: { include_current: includeCurrent, comments } }),
+      }))
+      if (!res.ok) throw new Error('Request failed')
+      const { sets, reps, weight, duration, description, bullets, video_id, category, muscles } = await res.json()
+      await saveShared(day, item, { sets, reps, weight, duration, description, bullets, video_id, category, muscles })
+    } catch {
+      setActionError("Couldn't regenerate this exercise — check your connection and try again.")
+    } finally {
+      setExerciseGenerating(false)
+    }
+  }
+
+  // What the edit panel says about the other places that share this exercise.
+  function sharedNoteFor({ day, item }) {
+    const otherDays = WEEKDAYS.filter((d) => d !== day && draft[d].some((it) => isSameExercise(it, item)))
+    const repeats = draft[day].filter((it) => isSameExercise(it, item)).length > 1
+    if (otherDays.length === 0 && !repeats) return null
+    return [
+      otherDays.length > 0 && `Also on ${joinNames(otherDays)}.`,
+      repeats && 'More than once on this day.',
+      repeats ? 'Changes apply to all of them.' : 'Changes apply to every day.',
+    ].filter(Boolean).join(' ')
   }
 
   // Photo changes are already persisted server-side the moment they happen
@@ -3468,7 +3616,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
                         onToggleSelect={toggleSelect}
                         onOpenEdit={handleOpenEdit}
                         onManualAdd={handleManualAdd}
-                        onPhotoAdd={handlePhotoAdd}
+                        onConfirmedAdd={handleConfirmedAdd}
+                        dayExercises={dayExercises}
                         userId={userId}
                         readOnly={dayReorderMode}
                       />
@@ -3512,6 +3661,8 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
           onCommitField={commitEditField}
           nameError={nameError?.key === editingKey ? nameError : null}
           onNameTyped={checkTypedName}
+          sharedNote={sharedNoteFor(editingEntry)}
+          onRegenerate={() => setRegenerateExerciseOpen(true)}
           onDelete={handleDeleteEditing}
           onPhotoChange={handlePhotoChange}
           canUndo={undoStack.length > 0}
@@ -3542,6 +3693,20 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
           onClose={() => setRegenerateDayOpen(false)}
           onConfirm={handleRegenerateDayConfirm}
         />
+      )}
+
+      {regenerateExerciseOpen && editingEntry && (
+        <RegenerateModal
+          heading={`Regenerate ${editingEntry.item.name}`}
+          includeLabel="Include current details"
+          placeholder="e.g. lighter weight, simpler instructions, another video…"
+          onClose={() => setRegenerateExerciseOpen(false)}
+          onConfirm={handleRegenerateExerciseConfirm}
+        />
+      )}
+
+      {exerciseGenerating && (
+        <PlanGeneratingOverlay phase="thinking" sentences={EXERCISE_THINKING_SENTENCES} />
       )}
 
       {dayGenerating && (

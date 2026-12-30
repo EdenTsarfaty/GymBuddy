@@ -7,8 +7,22 @@ const PER_CARD_FIELDS = ['id', '_key', 'day', 'sort_order', 'deleted_at']
 // Two names are the same exercise when these match. Kept in sync by hand with
 // nameKey in backend/src/savedExercises.js, which has the final say.
 export function nameKey(name) {
-  const words = name.normalize('NFKC').toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu)
-  return words ? words.sort().join(' ') : name.trim().toLowerCase()
+  return words(name).sort().join(' ') || name.trim().toLowerCase()
+}
+
+function words(text) {
+  return text.normalize('NFKC').toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) || []
+}
+
+// The saved exercises to suggest for what's typed, in any word order: "curl
+// leg" finds Seated Leg Curl.
+export function searchSaved(saved, query) {
+  const typed = words(query)
+  if (typed.length === 0) return []
+  return saved.filter(({ name }) => {
+    const nameWords = words(name)
+    return typed.every((t) => nameWords.some((word) => word.startsWith(t) || `${word}s` === t))
+  })
 }
 
 export function isSameExercise(a, b) {

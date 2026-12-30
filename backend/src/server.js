@@ -6,7 +6,7 @@ const { generateExerciseData, generateSwapExercise, generatePlanStructure, gener
 const { writeLLMLog, logRequest, logError, logInfo, logWarn, logCli, logCliBlock, logStartup, cli } = require('./logger')
 const { maybeBackupDatabase } = require('./backup')
 const { maybeSyncExerciseNames, exerciseNamesPath } = require('./wgerSync')
-const { sweepDeletedExercises } = require('./exerciseSweep')
+const { sweepDeletedExercises, sweepUnusedExercises } = require('./exerciseSweep')
 const photoSweep = require('./photoSweep')
 const { countTokens } = require('./tokenizer')
 const streak = require('./streak')
@@ -51,6 +51,8 @@ setInterval(runExerciseNameSync, 24 * 60 * 60 * 1000)
 // exerciseSweep.js) — same daily-tick pattern as the two jobs above.
 sweepDeletedExercises()
 setInterval(sweepDeletedExercises, 24 * 60 * 60 * 1000)
+sweepUnusedExercises()
+setInterval(sweepUnusedExercises, 24 * 60 * 60 * 1000)
 
 // Same for orphaned photo files (see photoSweep.js).
 photoSweep.sweepOrphanedPhotos()
@@ -330,11 +332,22 @@ fastify.get('/api/exercises', async (request, reply) => {
   return rows.map(parseExerciseRow)
 })
 
-// Every exercise the user has saved, on a day or not. Edit Plan checks names
-// against it while they're typed.
+// Every exercise the user has saved, on a day or not. Edit Plan offers them in
+// its search and checks names against them while they're typed.
 fastify.get('/api/saved-exercises', async (request) => {
   return savedExercises.list(request.query.user_id ? Number(request.query.user_id) : 1)
 })
+
+// The AI call behind every exercise's details. `options` are
+// generateExerciseData's, for regenerating one.
+async function generateDetails(uid, name, day, options) {
+  const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(uid)
+  const profile = profileRow
+    ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
+    : null
+  const dayPlan = db.prepare('SELECT title FROM day_plans WHERE user_id = ? AND day = ?').get(uid, day)
+  return generateExerciseData(name, profile, dayPlan?.title || null, options)
+}
 
 // AI details for an exercise the user hasn't saved yet. Generating a plan asks
 // for all its exercises at once, so a new one used on several days shares a
@@ -346,26 +359,26 @@ function generateNewExercise(uid, name, day) {
   const running = generationsInFlight.get(key)
   if (running) return running
 
-  const profileRow = db.prepare('SELECT age, height, weight, sex, medical_notes, goals, beginner_mode FROM user_profile WHERE id = ?').get(uid)
-  const profile = profileRow
-    ? { ...profileRow, goals: profileRow.goals ? JSON.parse(profileRow.goals) : [], beginner_mode: !!profileRow.beginner_mode }
-    : null
-  const dayPlan = db.prepare('SELECT title FROM day_plans WHERE user_id = ? AND day = ?').get(uid, day)
-
-  const generation = generateExerciseData(name, profile, dayPlan?.title || null)
+  const generation = generateDetails(uid, name, day)
     .finally(() => generationsInFlight.delete(key))
   generationsInFlight.set(key, generation)
   return generation
 }
 
 // What a swap needs to know: the names it can reuse, and those already on the
-// day, which it must not repeat.
+// day, which it's told not to pick.
 function swapNames(card) {
   return {
     savedNames: savedExercises.listNames(card.user_id),
     dayNames: db.prepare('SELECT name FROM exercise_cards WHERE user_id = ? AND day = ? AND deleted_at IS NULL ORDER BY sort_order, id')
       .all(card.user_id, card.day).map((row) => row.name),
   }
+}
+
+// The saved exercise to swap in.
+async function generateReplacement(card, exercise, reason, otherText, profile, dayTitle) {
+  const generated = await generateSwapExercise(exercise, reason, otherText, profile, dayTitle, swapNames(card))
+  return savedExercises.findOrCreate(card.user_id, generated)
 }
 
 // `sort_order` is the exercise's position in the day. Without it the card goes
@@ -457,8 +470,11 @@ fastify.post('/api/plan/day/exercises', async (request, reply) => {
 // draft that only gets written to the DB on Save — an immediate insert here
 // would create a real exercise even if the user then cancels out of Edit
 // Plan without saving.
+//
+// `regenerate` asks the AI for new details of a saved exercise instead of
+// returning the saved ones: { include_current, comments }.
 fastify.post('/api/exercises/generate-preview', async (request, reply) => {
-  const { title, day, user_id } = request.body || {}
+  const { title, day, user_id, regenerate } = request.body || {}
   const uid = user_id ? Number(user_id) : 1
 
   if (!title || !title.trim()) {
@@ -471,14 +487,22 @@ fastify.post('/api/exercises/generate-preview', async (request, reply) => {
     return { error: 'Invalid day' }
   }
 
+  const effectiveDay = day || currentDayName()
   const saved = savedExercises.findByName(uid, title)
-  if (saved) {
+  if (saved && !regenerate) {
     const { name, description, bullets, weight, duration, sets, reps, video_id, category, muscles } = parseExerciseRow(saved)
     return { name, description, bullets, weight, duration, sets, reps, video_id, category, muscles }
   }
 
   try {
-    const generated = await generateNewExercise(uid, title.trim(), day || currentDayName())
+    if (saved) {
+      const generated = await generateDetails(uid, saved.name, effectiveDay, {
+        current: regenerate.include_current ? parseExerciseRow(saved) : null,
+        comments: regenerate.comments,
+      })
+      return { ...generated, name: saved.name }
+    }
+    const generated = await generateNewExercise(uid, title.trim(), effectiveDay)
     return { name: title.trim(), ...generated }
   } catch (err) {
     logError('POST /api/exercises/generate-preview', new Error(describeOpenAIError(err)))
@@ -846,9 +870,9 @@ fastify.post('/api/exercises/:id/swap', async (request, reply) => {
     bullets: JSON.parse(existing.bullets),
   }
 
-  let generated
+  let saved
   try {
-    generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle, swapNames(existing))
+    saved = await generateReplacement(existing, exercise, reason, other_text || '', profile, swapDayTitle)
   } catch (err) {
     logError('POST /api/exercises/:id/swap', new Error(describeOpenAIError(err)))
     reply.code(502)
@@ -857,7 +881,6 @@ fastify.post('/api/exercises/:id/swap', async (request, reply) => {
 
   // Only this day gets the replacement. The old exercise stays saved, with its
   // chat, and on any other day that uses it.
-  const saved = savedExercises.findOrCreate(existing.user_id, generated)
   return parseExerciseRow(savedExercises.pointCardAt(existing.id, saved.id))
 })
 
@@ -1605,9 +1628,9 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
 
     const exercise = { name: existing.name, description: existing.description, bullets: JSON.parse(existing.bullets) }
 
-    let generated
+    let saved
     try {
-      generated = await generateSwapExercise(exercise, reason, other_text || '', profile, swapDayTitle, swapNames(existing))
+      saved = await generateReplacement(existing, exercise, reason, other_text || '', profile, swapDayTitle)
     } catch (err) {
       logError('POST /api/exercises/:id/chat/confirm (swap)', new Error(describeOpenAIError(err)))
       reply.code(502)
@@ -1616,7 +1639,6 @@ fastify.post('/api/exercises/:id/chat/confirm', async (request, reply) => {
 
     // Same as POST .../swap: only this day changes, the old exercise and its
     // chat stay saved.
-    const saved = savedExercises.findOrCreate(existing.user_id, generated)
     savedExercises.pointCardAt(existing.id, saved.id)
 
     const result = insertChatMessage(saved.id, 'assistant', `Swapped to ${saved.name}.`, null)

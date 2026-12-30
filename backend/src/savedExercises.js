@@ -32,7 +32,9 @@ function findByName(userId, name) {
 }
 
 function list(userId) {
-  return db.prepare('SELECT id, name FROM saved_exercises WHERE user_id = ? ORDER BY name').all(userId)
+  return db.prepare(
+    'SELECT id, name, sets, reps, weight, duration, category FROM saved_exercises WHERE user_id = ? ORDER BY name',
+  ).all(userId)
 }
 
 function listNames(userId) {

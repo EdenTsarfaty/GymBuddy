@@ -12,7 +12,7 @@ const THINKING_SENTENCES = [
   'Almost there...',
 ]
 
-function RotatingSentence() {
+function RotatingSentence({ sentences }) {
   const [index, setIndex] = useState(0)
   const [visible, setVisible] = useState(true)
 
@@ -20,28 +20,28 @@ function RotatingSentence() {
     const id = setInterval(() => {
       setVisible(false)
       setTimeout(() => {
-        setIndex((i) => (i + 1) % THINKING_SENTENCES.length)
+        setIndex((i) => (i + 1) % sentences.length)
         setVisible(true)
       }, 350)
     }, 2800)
     return () => clearInterval(id)
-  }, [])
+  }, [sentences])
 
   return (
     <p className={`regen-sentence ${visible ? 'is-visible' : ''}`}>
-      {THINKING_SENTENCES[index]}
+      {sentences[index]}
     </p>
   )
 }
 
-function PlanGeneratingOverlay({ phase, planStructure }) {
+function PlanGeneratingOverlay({ phase, planStructure, sentences = THINKING_SENTENCES }) {
   return createPortal(
     <div className="regen-generating-overlay">
       <div className="regen-generating">
         <LottiePlayer size={210} />
 
         {phase === 'thinking' ? (
-          <RotatingSentence />
+          <RotatingSentence sentences={sentences} />
         ) : (
           <div className="regen-day-cards">
             {planStructure.map((dayPlan) => (

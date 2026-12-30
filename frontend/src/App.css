@@ -5911,7 +5911,7 @@ button.edit-plan-pending-camera-btn {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 220px;
+  max-height: 320px;
   overflow-y: auto;
   padding: 4px;
   background: var(--card-bg);
@@ -5934,12 +5934,80 @@ button.edit-plan-pending-camera-btn {
   text-align: left;
 }
 
+.edit-plan-pending-suggestion.is-saved,
+.edit-plan-pending-suggestion.is-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edit-plan-pending-suggestion.is-create {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.edit-plan-pending-suggestion:disabled {
+  cursor: default;
+}
+
+.edit-plan-pending-suggestion-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edit-plan-pending-suggestion-stats {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: pre;
+}
+
+.edit-plan-saved-tag {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-tint-bg);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.edit-plan-pending-suggestions-divider {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 4px 10px;
+  background: var(--border);
+}
+
+.edit-plan-also-on {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-tint-bg);
+  color: var(--accent);
+}
+
+.edit-plan-also-on svg {
+  flex-shrink: 0;
+}
+
+.edit-plan-also-on p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .edit-plan-pending-suggestion strong {
   font-weight: 700;
   color: var(--text-h);
 }
 
-.edit-plan-pending-suggestion:hover {
+.edit-plan-pending-suggestion:not(:disabled):hover {
   background: var(--chip-bg);
 }
 
