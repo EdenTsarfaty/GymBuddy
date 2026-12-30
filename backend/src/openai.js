@@ -4,17 +4,16 @@ const { countTokens } = require('./tokenizer')
 // they normally point to the same one — OPENAI_MODEL (routine per-exercise
 // calls) and OPENAI_PLAN_MODEL (plan/multi-exercise generation, chat) are
 // free to diverge without a refactor. Both come from the environment (see
-// .env.example) and fall back to gpt-5.6-luna: same or lower price than
-// gpt-5.4-nano on both, and independent benchmarks put it roughly on par
-// with gpt-5.4-mini overall (tied Artificial Analysis Intelligence Index,
-// ahead on GDPval).
-const DEFAULT_MODEL = 'gpt-5.6-luna'
+// .env.example) and fall back to gpt-6-luna, OpenAI's current
+// low-cost model. It replaced gpt-5.6-luna on 2026-12-30: about even in a small
+// side-by-side test through this code, and cheaper.
+const DEFAULT_MODEL = 'gpt-6-luna'
 const OPENAI_MODEL = process.env.OPENAI_MODEL || DEFAULT_MODEL
 const PLAN_MODEL = process.env.OPENAI_PLAN_MODEL || DEFAULT_MODEL
 
 // The chat's total token window (input + output) for PLAN_MODEL, from
-// OPENAI_CONTEXT_WINDOW. The default is gpt-5.6-luna's: 1,050,000 context,
-// 128,000 max output (per developers.openai.com/api/docs/models/gpt-5.6-luna).
+// OPENAI_CONTEXT_WINDOW. The default is gpt-6-luna's: 1,050,000 context,
+// 128,000 max output (per developers.openai.com/api/docs/models).
 // This has always tracked the active model's real window, not an arbitrarily
 // conservative fraction of it; a bigger budget just lets more real chat
 // history survive trimming before the model's ceiling is hit. The code that
@@ -679,7 +678,7 @@ async function runChatWithTools(messages) {
       tools: CHAT_TOOLS,
       tool_choice: 'auto',
       max_completion_tokens: CHAT_MAX_COMPLETION_TOKENS,
-      // gpt-5.6-luna defaults to a non-'none' reasoning effort, which
+      // The Luna models default to a non-'none' reasoning effort, which
       // /v1/chat/completions rejects outright when `tools` is present
       // ("Function tools with reasoning_effort are not supported ... set
       // reasoning_effort to 'none'"). Scoped to this tool-calling path only —
@@ -745,6 +744,8 @@ async function checkOpenAIHealth() {
     await callOpenAI({
       model: OPENAI_MODEL,
       messages: [{ role: 'user', content: 'ping' }],
+      // Reasoning counts towards the limit, and could use up all of it.
+      reasoning_effort: 'none',
       max_completion_tokens: 16,
     })
     return { ok: true }
@@ -893,11 +894,38 @@ const SWAP_SCHEMA = {
 
 // ── Public functions ──────────────────────────────────────────────────────────
 
-async function generateExerciseData(title, profile, dayTitle) {
+// `current` (the exercise as it is now) and `comments` are for regenerating an
+// exercise the user already has. The numbers in it are what they really lift,
+// so they only change when the comments ask for it.
+function regenerateLines(current, comments) {
+  const lines = []
+  if (current) {
+    lines.push(
+      '',
+      '## The exercise as it is now',
+      JSON.stringify({
+        description: current.description, bullets: current.bullets, sets: current.sets, reps: current.reps, weight: current.weight,
+        duration: current.duration, video_id: current.video_id, category: current.category, muscles: current.muscles,
+      }),
+    )
+    if (current.adjustments?.length > 0) lines.push(`The user's machine settings: ${JSON.stringify(current.adjustments)}`)
+    lines.push(
+      '',
+      'Regenerate this exercise. Its sets, reps, weight and duration are what the user actually does: return them exactly as they are, unless the comments below ask to change them.',
+      comments
+        ? 'Change what the comments ask for and keep everything else as it is, including the video.'
+        : 'Write a clearer description and instructions, and pick the best video you can find.',
+    )
+  }
+  if (comments) lines.push('', "## The user's comments", `"${comments}"`, 'Follow them, but keep it the same exercise: its name does not change.')
+  return lines
+}
+
+async function generateExerciseData(title, profile, dayTitle, { current = null, comments = '' } = {}) {
   return runWithTools(
     [
       { role: 'system', content: buildSystemPrompt(profile, dayTitle) },
-      { role: 'user', content: `Exercise: ${title}` },
+      { role: 'user', content: [`Exercise: ${title}`, ...regenerateLines(current, (comments || '').trim())].join('\n') },
     ],
     EXERCISE_SCHEMA,
     'exercise_data',
