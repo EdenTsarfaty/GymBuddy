@@ -1041,6 +1041,8 @@ function ExerciseEditPanel({
     setYoutubeSearchError(null)
     setShowCategoryMenu(false)
     setShowStatMenu(false)
+    // Not nameError: that would reset the form while a name is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item])
 
   // The photo endpoints are keyed by a real exercise id — an item still
@@ -1938,6 +1940,9 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     // The refusal usually arrives before the tap that closes the panel ends.
     if (nameError) setActionError(notRenamedMessage(nameError.oldName, nameError.message))
     setNameError(null)
+    // Not nameError: this should only run on leaving the form, or it would clear
+    // every message as soon as it's set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingKey, editPanelExpanded])
   // Whether the currently-editing card also shows its insert-exercise
   // dividers (add-before/add-after) — true for a normal card tap, false

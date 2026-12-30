@@ -24,7 +24,8 @@ function GoalsModal({ initialGoals, onSave, onClose }) {
   function toggle(id) {
     setChecked((prev) => {
       const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
@@ -186,6 +187,8 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, cur
         }
       })
       .catch(() => {})
+    // Only a user switch should load the profile again, not a new callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])
 
   // Text fields (sex, medical_notes) shouldn't go through the numeric

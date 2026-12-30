@@ -264,7 +264,7 @@ function MusicProviderPanel({ userId, provider, panelRef, anchorRef, boundsRef, 
 
     setConeLeft(anchorRect.left + anchorRect.width / 2 - left)
     setPositionStyle({ position: 'fixed', top: anchorRect.bottom + 14, left, visibility: 'visible' })
-  }, [slots, removeMode])
+  }, [slots, removeMode, anchorRef, boundsRef, panelRef])
 
   return (
     <div

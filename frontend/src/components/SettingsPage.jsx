@@ -528,6 +528,8 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
       }
     })
       .catch(() => {})
+    // Only a user switch should load the profile again, not a new callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])
 
   async function saveReminders(values) {

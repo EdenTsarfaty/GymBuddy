@@ -1030,7 +1030,7 @@ fastify.post('/api/exercises/plan', async (request, reply) => {
 // photo URLs appear. Soft-deleted exercises are excluded, same as every
 // other read — there's nothing for an export to preserve there once the
 // grace period photo/chat cleanup (exerciseSweep.js) has already run.
-fastify.get('/api/exercises/plan/export', async (request, reply) => {
+fastify.get('/api/exercises/plan/export', async (request) => {
   const uid = request.query.user_id ? Number(request.query.user_id) : 1
 
   const days = {}

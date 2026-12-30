@@ -396,6 +396,7 @@ function App() {
   const [resolvedTheme, setResolvedTheme] = useState(() => resolveTheme(getInitialThemeMode()))
   const [users, setUsers] = useState([])
   const [currentUser, setCurrentUser] = useState(null)
+  const currentUserId = currentUser?.id
   const [allExercises, setAllExercises] = useState([])
   const [completedExerciseIds, setCompletedExerciseIds] = useState(() => new Set())
   const [cascadeToken, setCascadeToken] = useState(0)
@@ -550,25 +551,25 @@ function App() {
   }, [currentUser])
 
   useEffect(() => {
-    if (!currentUser) return
+    if (!currentUserId) return
     try {
-      const cachedPending = localStorage.getItem(`${PENDING_EDITS_STORAGE_KEY}-${currentUser.id}`)
+      const cachedPending = localStorage.getItem(`${PENDING_EDITS_STORAGE_KEY}-${currentUserId}`)
       setPendingEdits(cachedPending ? new Map(JSON.parse(cachedPending)) : new Map())
     } catch {}
-  }, [currentUser?.id])
+  }, [currentUserId])
 
   useEffect(() => {
-    if (!currentUser) return
-    const stored = Number(localStorage.getItem(`${STREAK_FREEZE_SUSPEND_STORAGE_KEY}-${currentUser.id}`))
+    if (!currentUserId) return
+    const stored = Number(localStorage.getItem(`${STREAK_FREEZE_SUSPEND_STORAGE_KEY}-${currentUserId}`))
     setFreezeSuspendedUntil(stored || 0)
-  }, [currentUser?.id])
+  }, [currentUserId])
 
   // Restores the undo record for whichever user is active — this also
   // clears it on a user switch, so one user's last completion can't be
   // undone from another's screen.
   useEffect(() => {
-    setLastCompletionBatch(currentUser ? readStoredCompletionBatch(currentUser.id) : null)
-  }, [currentUser?.id])
+    setLastCompletionBatch(currentUserId ? readStoredCompletionBatch(currentUserId) : null)
+  }, [currentUserId])
 
   function rememberCompletionBatch(batch) {
     setLastCompletionBatch(batch)
@@ -777,8 +778,8 @@ function App() {
   // nobody to flush for), so also send anything queued for this user as soon
   // as they're known and the server isn't known to be down.
   useEffect(() => {
-    if (currentUser && !isOffline) flushPendingCardio()
-  }, [currentUser?.id, isOffline])
+    if (currentUserId && !isOffline) flushPendingCardio()
+  }, [currentUserId, isOffline])
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme
@@ -1590,6 +1591,9 @@ function App() {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
+    // The close functions are new on every render, but only read the values
+    // listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, chatExercise, timerExercise])
 
   // Triggered from Edit Plan's Generate menu (see onRegeneratePlan below) via
