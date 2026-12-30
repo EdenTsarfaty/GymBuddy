@@ -25,26 +25,54 @@ function removeSubscription(userId, endpoint) {
   db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(userId, endpoint)
 }
 
+function getSubscriptionRow(userId, endpoint) {
+  return db.prepare('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').get(userId, endpoint)
+}
+
+function isRegistered(userId, endpoint) {
+  return Boolean(getSubscriptionRow(userId, endpoint))
+}
+
+// Resolves to whether the push service accepted it.
+async function sendToSubscription(userId, row, payload) {
+  const subscription = { endpoint: row.endpoint, keys: JSON.parse(row.keys) }
+  try {
+    await webpush.sendNotification(subscription, JSON.stringify(payload))
+    return true
+  } catch (err) {
+    // 404/410 mean the browser dropped this subscription — stop targeting it.
+    if (err.statusCode === 404 || err.statusCode === 410) {
+      removeSubscription(userId, row.endpoint)
+    } else {
+      logError('push.sendToSubscription', err)
+    }
+    return false
+  }
+}
+
 async function sendToUser(userId, payload) {
   if (!pushEnabled) return
   const rows = db.prepare('SELECT endpoint, keys FROM push_subscriptions WHERE user_id = ?').all(userId)
-  await Promise.all(rows.map(async (row) => {
-    const subscription = { endpoint: row.endpoint, keys: JSON.parse(row.keys) }
-    try {
-      await webpush.sendNotification(subscription, JSON.stringify(payload))
-    } catch (err) {
-      // 404/410 mean the browser dropped this subscription — stop targeting it.
-      if (err.statusCode === 404 || err.statusCode === 410) {
-        removeSubscription(userId, row.endpoint)
-      } else {
-        logError('push.sendToUser', err)
-      }
-    }
-  }))
+  const results = await Promise.all(rows.map((row) => sendToSubscription(userId, row, payload)))
+  logInfo(`Push: "${payload.title}" for user ${userId} sent to ${results.filter(Boolean).length} of ${rows.length} devices`)
+}
+
+async function sendTest(userId, endpoint) {
+  const row = getSubscriptionRow(userId, endpoint)
+  if (!pushEnabled || !row) return false
+  return sendToSubscription(userId, row, {
+    title: 'Test notification',
+    body: 'Notifications work on this device.',
+  })
 }
 
 function pad2(n) {
   return String(n).padStart(2, '0')
+}
+
+function currentHHMM() {
+  const now = new Date()
+  return `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
 }
 
 const WORKOUT_REMINDER_MESSAGES = [
@@ -57,7 +85,7 @@ const WORKOUT_REMINDER_MESSAGES = [
   "Your workout's on the calendar. Let's make it happen!",
 ]
 
-const PROTEIN_REMINDER_MESSAGES = [
+const PROTEIN_AFTER_WORKOUT_MESSAGES = [
   'Muscles repair with protein — refuel and lock in those gains!',
   'That workout deserves a protein reward — go refuel!',
   'Recovery starts now. Grab some protein!',
@@ -65,6 +93,15 @@ const PROTEIN_REMINDER_MESSAGES = [
   'Your muscles are calling for protein after that workout.',
   'Great workout! Now give your body the protein it needs to recover.',
   'Give your muscles the protein boost they earned.',
+]
+
+const PROTEIN_SCHEDULE_MESSAGES = [
+  'Time for some protein. A shake or a snack both count!',
+  "Had your protein yet? Now's a good time.",
+  'Your daily protein is calling.',
+  'Muscles are built between workouts too. Grab some protein!',
+  'A little protein now, a stronger you later.',
+  'Quick protein break: a shake, some yoghurt, anything goes.',
 ]
 
 function randomFrom(list) {
@@ -77,9 +114,7 @@ function randomFrom(list) {
 // restart around the target time doesn't cause a missed day.
 function checkWorkoutReminders() {
   if (!pushEnabled) return
-  const now = new Date()
-  const nowHHMM = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`
-
+  const nowHHMM = currentHHMM()
   const today = streak.todayISODate()
   const todayWeekday = streak.weekdayName(today)
 
@@ -124,26 +159,74 @@ function checkProteinReminders() {
   for (const user of users) {
     db.prepare('UPDATE user_profile SET protein_reminder_pending_at = NULL WHERE id = ?').run(user.id)
     sendToUser(user.id, {
-      title: 'Drink protein',
-      body: randomFrom(PROTEIN_REMINDER_MESSAGES),
+      title: 'Protein time',
+      body: randomFrom(PROTEIN_AFTER_WORKOUT_MESSAGES),
     }).catch((err) => logError('push.checkProteinReminders', err))
   }
 }
 
+// Call when the schedule changes. If its time has already passed today, it
+// starts on the next chosen day instead of sending right away; otherwise
+// today's is still to come, even if one was sent before the change.
+function restartProteinSchedule(userId, time) {
+  const lastDate = currentHHMM() >= time ? streak.todayISODate() : null
+  db.prepare('UPDATE user_profile SET last_protein_reminder_date = ? WHERE id = ?').run(lastDate, userId)
+}
+
+// Runs every minute. The weekly schedule's version of the protein reminder:
+// once on each chosen day, at or after the chosen time (see
+// checkWorkoutReminders for why it isn't an exact match).
+function checkProteinSchedules() {
+  if (!pushEnabled) return
+  const nowHHMM = currentHHMM()
+  const today = streak.todayISODate()
+  const todayWeekday = streak.weekdayName(today)
+
+  const users = db.prepare(
+    `SELECT id, protein_reminder_days, protein_reminder_time FROM user_profile
+     WHERE protein_reminder = 1 AND protein_reminder_mode = 'schedule'
+       AND (last_protein_reminder_date IS NULL OR last_protein_reminder_date != ?)`,
+  ).all(today)
+
+  for (const user of users) {
+    if (nowHHMM < user.protein_reminder_time) continue
+    if (!JSON.parse(user.protein_reminder_days).includes(todayWeekday)) continue
+
+    db.prepare('UPDATE user_profile SET last_protein_reminder_date = ? WHERE id = ?').run(today, user.id)
+    sendToUser(user.id, {
+      title: 'Protein time',
+      body: randomFrom(PROTEIN_SCHEDULE_MESSAGES),
+    }).catch((err) => logError('push.checkProteinSchedules', err))
+  }
+}
+
 function startScheduler() {
-  checkWorkoutReminders()
-  checkProteinReminders()
-  setInterval(() => {
+  function checkAll() {
     checkWorkoutReminders()
     checkProteinReminders()
-  }, 60 * 1000)
+    checkProteinSchedules()
+  }
+  // Timed to the start of each minute rather than a minute after startup, so a
+  // reminder isn't up to a minute late.
+  function scheduleNext() {
+    setTimeout(() => {
+      scheduleNext()
+      checkAll()
+    }, 60 * 1000 - (Date.now() % (60 * 1000)))
+  }
+  checkAll()
+  scheduleNext()
 }
 
 module.exports = {
   saveSubscription,
   removeSubscription,
+  isRegistered,
   sendToUser,
+  sendTest,
   scheduleProteinReminder,
+  restartProteinSchedule,
+  checkProteinSchedules,
   startScheduler,
   pushEnabled,
   VAPID_PUBLIC_KEY,

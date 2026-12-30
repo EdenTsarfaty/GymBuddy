@@ -747,13 +747,42 @@ fastify.delete('/api/music-links/:slotIndex', async (request, reply) => {
 })
 
 const PROFILE_COLUMNS =
-  'age, height, weight, sex, medical_notes, goals, beginner_mode, workout_reminder, protein_reminder, workout_reminder_time, protein_reminder_delay_minutes, streak_freeze_until, streak_freeze_from'
+  'age, height, weight, sex, medical_notes, goals, beginner_mode, workout_reminder, protein_reminder, workout_reminder_time, protein_reminder_delay_minutes, protein_reminder_mode, protein_reminder_days, protein_reminder_time, streak_freeze_until, streak_freeze_from'
 
 // Never select streak_guardian_hash/salt into an API response — the hash is
 // derived here into a plain enabled/disabled boolean instead.
 function loadProfile(uid) {
   const row = db.prepare(`SELECT ${PROFILE_COLUMNS} FROM user_profile WHERE id = ?`).get(uid)
-  return { ...row, goals: row.goals ? JSON.parse(row.goals) : [], streak_guardian_enabled: streakGuardian.isEnabled(uid) }
+  return {
+    ...row,
+    goals: row.goals ? JSON.parse(row.goals) : [],
+    protein_reminder_days: JSON.parse(row.protein_reminder_days),
+    streak_guardian_enabled: streakGuardian.isEnabled(uid),
+  }
+}
+
+// Saves when the protein reminder is sent. Anything missing or invalid keeps
+// its current value.
+function saveProteinTiming(uid, { protein_reminder_mode, protein_reminder_days, protein_reminder_time }, wasOn) {
+  const current = db.prepare(
+    'SELECT protein_reminder, protein_reminder_mode, protein_reminder_days, protein_reminder_time FROM user_profile WHERE id = ?',
+  ).get(uid)
+  const mode = ['after_workout', 'schedule'].includes(protein_reminder_mode) ? protein_reminder_mode : current.protein_reminder_mode
+  const days = Array.isArray(protein_reminder_days)
+    ? JSON.stringify(VALID_DAYS.filter((day) => protein_reminder_days.includes(day)))
+    : current.protein_reminder_days
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(protein_reminder_time) ? protein_reminder_time : current.protein_reminder_time
+  db.prepare(
+    'UPDATE user_profile SET protein_reminder_mode = ?, protein_reminder_days = ?, protein_reminder_time = ? WHERE id = ?',
+  ).run(mode, days, time, uid)
+
+  if (!current.protein_reminder || mode !== 'after_workout') {
+    // One still waiting from a finished workout no longer applies.
+    db.prepare('UPDATE user_profile SET protein_reminder_pending_at = NULL WHERE id = ?').run(uid)
+  }
+  const changed = !wasOn || mode !== current.protein_reminder_mode
+    || days !== current.protein_reminder_days || time !== current.protein_reminder_time
+  if (current.protein_reminder && mode === 'schedule' && changed) push.restartProteinSchedule(uid, time)
 }
 
 fastify.get('/api/profile', async (request) => {
@@ -776,7 +805,7 @@ fastify.put('/api/profile', async (request) => {
   // A transition into a new freeze window stamps `from` as today, so
   // protection only covers dates from the moment of activation onward —
   // not every missed day up through `until`. Deactivating clears it.
-  const current = db.prepare('SELECT streak_freeze_until, streak_freeze_from FROM user_profile WHERE id = ?').get(uid)
+  const current = db.prepare('SELECT streak_freeze_until, streak_freeze_from, protein_reminder FROM user_profile WHERE id = ?').get(uid)
   const nextUntil = streak_freeze_until || null
   const nextFrom = !nextUntil
     ? null
@@ -802,6 +831,7 @@ fastify.put('/api/profile', async (request) => {
     nextFrom,
     uid,
   )
+  saveProteinTiming(uid, request.body || {}, !!current?.protein_reminder)
   streak.recomputeStreak(uid)
   return loadProfile(uid)
 })
@@ -1703,9 +1733,9 @@ fastify.post('/api/workout-log/complete', async (request, reply) => {
   // already recorded as done (a reload re-sending the completion).
   if (!result.alreadyPerformed && (performed_date || streak.todayISODate()) === streak.todayISODate()) {
     const profile = db.prepare(
-      'SELECT protein_reminder, protein_reminder_delay_minutes FROM user_profile WHERE id = ?',
+      'SELECT protein_reminder, protein_reminder_mode, protein_reminder_delay_minutes FROM user_profile WHERE id = ?',
     ).get(uid)
-    if (profile?.protein_reminder) {
+    if (profile?.protein_reminder && profile.protein_reminder_mode === 'after_workout') {
       push.scheduleProteinReminder(uid, profile.protein_reminder_delay_minutes || 60)
     }
   }
@@ -1857,6 +1887,30 @@ fastify.post('/api/push/unsubscribe', async (request, reply) => {
     return { error: 'endpoint is required' }
   }
   push.removeSubscription(uid, endpoint)
+  reply.code(204)
+})
+
+fastify.post('/api/push/status', async (request, reply) => {
+  const { user_id, endpoint } = request.body || {}
+  const uid = user_id ? Number(user_id) : 1
+  if (!endpoint) {
+    reply.code(400)
+    return { error: 'endpoint is required' }
+  }
+  return { registered: push.pushEnabled && push.isRegistered(uid, endpoint) }
+})
+
+fastify.post('/api/push/test', async (request, reply) => {
+  const { user_id, endpoint } = request.body || {}
+  const uid = user_id ? Number(user_id) : 1
+  if (!endpoint) {
+    reply.code(400)
+    return { error: 'endpoint is required' }
+  }
+  if (!(await push.sendTest(uid, endpoint))) {
+    reply.code(502)
+    return { error: 'The test notification could not be sent' }
+  }
   reply.code(204)
 })
 

@@ -9,48 +9,9 @@ import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
 import { API_BASE } from '../apiBase'
+import { describeDevice, getPushStatus, sendTestPush, subscribeToPush } from '../push'
 
 const THEME_MODES = ['light', 'dark', 'system']
-
-function urlBase64ToUint8Array(base64String) {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const rawData = window.atob(base64)
-  return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)))
-}
-
-// Requests notification permission and creates/reuses a push subscription for
-// this device, then registers it with the backend. Returns false (without
-// throwing) on anything that should stop the reminder toggle from turning on —
-// unsupported browser, denied permission, or an unreachable backend.
-async function subscribeToPush(userId) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false
-  try {
-    const permission = await Notification.requestPermission()
-    if (permission !== 'granted') return false
-
-    const { publicKey } = await fetch(`${API_BASE}/api/push/vapid-public-key`).then((r) => r.json())
-    if (!publicKey) return false
-
-    const registration = await navigator.serviceWorker.ready
-    let subscription = await registration.pushManager.getSubscription()
-    if (!subscription) {
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      })
-    }
-
-    await fetch(`${API_BASE}/api/push/subscribe`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: userId, subscription }),
-    })
-    return true
-  } catch {
-    return false
-  }
-}
 
 function UserPicker({ users, currentUser, onChangeUser, disabled }) {
   const [open, setOpen] = useState(false)
@@ -173,17 +134,121 @@ function MusicProviderPicker({ value, onChange, disabled }) {
 
 const MINUTE_OPTIONS = ['00', '15', '30', '45']
 const PROTEIN_HOUR_OPTIONS = [0, 1, 2, 3]
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-function ReminderModal({ initialValues, onSave, onClose }) {
+function proteinDescription({ protein_reminder, protein_reminder_mode, protein_reminder_days: days, protein_reminder_time: time }) {
+  if (!protein_reminder) return 'Get a reminder after each workout, or on the days you choose.'
+  if (protein_reminder_mode !== 'schedule') {
+    return 'A protein reminder will be sent after a workout has been finished, using the delay set below.'
+  }
+  if (days.length === 0) return 'Pick at least one day.'
+  if (!time) return 'Pick a time.'
+  let when = 'every day'
+  if (days.length === 1) when = `every ${days[0]}`
+  else if (days.length < WEEKDAYS.length) {
+    const short = days.map((day) => day.slice(0, 3))
+    when = `every ${short.slice(0, -1).join(', ')} and ${short.at(-1)}`
+  }
+  return `A protein reminder will be sent ${when} at ${time}.`
+}
+
+const PUSH_STATUS_TEXT = {
+  on: (device) => `Notifications are on for ${device}.`,
+  off: (device) => <>Notifications are <strong>not</strong> on for {device}.</>,
+  blocked: (device) => `Notifications are blocked on ${device}.`,
+  unsupported: (device) => `Notifications aren't available on ${device}.`,
+  unknown: (device) => `Couldn't check notifications for ${device}.`,
+}
+
+function usePushStatus(userId) {
+  const [status, setStatus] = useState(null)
+  const [device, setDevice] = useState('this device')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState('')
+
+  useEffect(() => {
+    let ignore = false
+    Promise.all([getPushStatus(userId), describeDevice()]).then(([nextStatus, nextDevice]) => {
+      if (ignore) return
+      setStatus(nextStatus)
+      setDevice(nextDevice)
+    })
+    return () => { ignore = true }
+  }, [userId])
+
+  async function turnOn() {
+    setBusy(true)
+    setResult('')
+    const subscribed = await subscribeToPush(userId)
+    const nextStatus = await getPushStatus(userId)
+    setStatus(nextStatus)
+    if (!subscribed && nextStatus !== 'blocked') setResult("Couldn't turn them on.")
+    setBusy(false)
+  }
+
+  async function sendTest() {
+    setBusy(true)
+    setResult('')
+    const sent = await sendTestPush(userId)
+    setStatus(await getPushStatus(userId))
+    setResult(sent ? 'Sent. It should arrive in a few seconds.' : "The test couldn't be sent.")
+    setBusy(false)
+  }
+
+  return { status, device, busy, result, turnOn, sendTest }
+}
+
+function PushStatus({ status, device, busy, result, turnOn, sendTest }) {
+  return (
+    <div className="push-status" role="status">
+      <span className={`push-status-text ${status ? `is-${status}` : ''}`}>
+        {status ? PUSH_STATUS_TEXT[status](device) : 'Checking notifications…'}
+      </span>
+      {status === 'off' && (
+        <button type="button" className="push-status-link" onClick={turnOn} disabled={busy}>
+          Press here to turn them on
+        </button>
+      )}
+      {status === 'on' && (
+        <button type="button" className="push-status-link" onClick={sendTest} disabled={busy}>
+          Send a test notification
+        </button>
+      )}
+      {result && <span className="push-status-result">{result}</span>}
+    </div>
+  )
+}
+
+function ReminderModal({ userId, initialValues, onSave, onClose }) {
+  const push = usePushStatus(userId)
   const [values, setValues] = useState({
     workout_reminder: !!initialValues.workout_reminder,
     workout_reminder_time: initialValues.workout_reminder_time || '08:00',
     protein_reminder: !!initialValues.protein_reminder,
     protein_reminder_delay_minutes: initialValues.protein_reminder_delay_minutes || 60,
+    protein_reminder_mode: initialValues.protein_reminder_mode || 'after_workout',
+    protein_reminder_days: initialValues.protein_reminder_days || WEEKDAYS,
+    protein_reminder_time: initialValues.protein_reminder_time || '12:00',
   })
+  const isScheduled = values.protein_reminder_mode === 'schedule'
+  const isIncomplete = values.protein_reminder && isScheduled
+    && (values.protein_reminder_days.length === 0 || !values.protein_reminder_time)
 
+  // Ticking a reminder also sets this device up, so the permission prompt
+  // shows while the status message is on screen to reflect the answer.
   function toggle(id) {
-    setValues((prev) => ({ ...prev, [id]: !prev[id] }))
+    const isTicking = !values[id]
+    setValues((prev) => ({ ...prev, [id]: isTicking }))
+    if (isTicking && !push.busy && !['on', 'blocked', 'unsupported'].includes(push.status)) push.turnOn()
+  }
+
+  function setProteinDays(days) {
+    setValues((prev) => ({ ...prev, protein_reminder_days: days }))
+  }
+
+  function toggleProteinDay(day) {
+    const days = values.protein_reminder_days
+    setProteinDays(WEEKDAYS.filter((d) => (d === day ? !days.includes(d) : days.includes(d))))
   }
 
   function handleSave() {
@@ -204,6 +269,8 @@ function ReminderModal({ initialValues, onSave, onClose }) {
         <button className="modal-close-btn" onClick={onClose} aria-label="Close">✕</button>
         <div className="modal-box goals-modal reminders-modal">
           <div className="goals-list">
+            <PushStatus {...push} />
+
             <div className="reminder-option">
               <label className={`goals-option ${values.workout_reminder ? 'is-checked' : ''}`}>
                 <input
@@ -216,7 +283,9 @@ function ReminderModal({ initialValues, onSave, onClose }) {
                 <span className="goals-option-label">Workout day</span>
               </label>
               <span className="reminder-option-description">
-                A reminder will be sent on a workout day, at the time set below.
+                {values.workout_reminder
+                  ? 'A reminder will be sent on a workout day, at the time set below.'
+                  : 'Get a reminder on your workout days, at a time you choose.'}
               </span>
               {values.workout_reminder && (
                 <input
@@ -237,12 +306,75 @@ function ReminderModal({ initialValues, onSave, onClose }) {
                   onChange={() => toggle('protein_reminder')}
                 />
                 <span className="goals-checkbox-box" aria-hidden="true" />
-                <span className="goals-option-label">Drink protein</span>
+                <span className="goals-option-label">Take protein</span>
               </label>
-              <span className="reminder-option-description">
-                A protein drinking reminder will be sent after a workout has been finished, using the delay set below.
-              </span>
               {values.protein_reminder && (
+                <div className="theme-toggle-pill reminder-mode-pill" role="radiogroup" aria-label="When to send it">
+                  <div className="theme-toggle-thumb" style={{ transform: `translateX(${isScheduled ? 100 : 0}%)` }} />
+                  {[['after_workout', 'After workout'], ['schedule', 'Schedule']].map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={values.protein_reminder_mode === mode}
+                      className={`theme-toggle-option ${values.protein_reminder_mode === mode ? 'is-active' : ''}`}
+                      onClick={() => setValues((prev) => ({ ...prev, protein_reminder_mode: mode }))}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <span className="reminder-option-description">
+                {proteinDescription(values)}
+              </span>
+              {values.protein_reminder && isScheduled && (
+                <div className="reminder-schedule">
+                  <div className="regen-day-group">
+                    {WEEKDAYS.map((day) => {
+                      const isOn = values.protein_reminder_days.includes(day)
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          className={`regen-day-btn ${isOn ? 'is-active' : ''}`}
+                          aria-pressed={isOn}
+                          aria-label={day}
+                          onClick={() => toggleProteinDay(day)}
+                        >
+                          {day.slice(0, 3)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="reminder-schedule-footer">
+                    <input
+                      type="time"
+                      className="reminder-time-input"
+                      aria-label="Time"
+                      value={values.protein_reminder_time}
+                      onChange={(e) => setValues((prev) => ({ ...prev, protein_reminder_time: e.target.value }))}
+                    />
+                    <button
+                      type="button"
+                      className="reminder-days-shortcut"
+                      disabled={values.protein_reminder_days.length === WEEKDAYS.length}
+                      onClick={() => setProteinDays(WEEKDAYS)}
+                    >
+                      All days
+                    </button>
+                    <button
+                      type="button"
+                      className="reminder-days-shortcut"
+                      disabled={values.protein_reminder_days.length === 0}
+                      onClick={() => setProteinDays([])}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              )}
+              {values.protein_reminder && !isScheduled && (
                 <div className="reminder-time-row">
                   <select
                     className="reminder-time-select"
@@ -266,7 +398,7 @@ function ReminderModal({ initialValues, onSave, onClose }) {
               )}
             </div>
           </div>
-          <button className="goals-save-btn" onClick={handleSave}>Save</button>
+          <button className="goals-save-btn" onClick={handleSave} disabled={isIncomplete}>Save</button>
         </div>
       </div>
     </div>,
@@ -532,13 +664,10 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])
 
-  async function saveReminders(values) {
-    let nextValues = values
-    if (values.workout_reminder || values.protein_reminder) {
-      const subscribed = await subscribeToPush(currentUser?.id)
-      if (!subscribed) nextValues = { ...values, workout_reminder: false, protein_reminder: false }
-    }
-    const updated = { ...profile, ...nextValues, user_id: currentUser?.id }
+  function saveReminders(values) {
+    // The reminders belong to the user, not this device: they're saved even if
+    // it can't get notifications, since the user's other devices may.
+    const updated = { ...profile, ...values, user_id: currentUser?.id }
     setProfile(updated)
     fetch(`${API_BASE}/api/profile`, {
       method: 'PUT',
@@ -628,6 +757,7 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
 
       {remindersOpen && (
         <ReminderModal
+          userId={currentUser?.id}
           initialValues={profile}
           onSave={saveReminders}
           onClose={() => setRemindersOpen(false)}
