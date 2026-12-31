@@ -19,6 +19,8 @@ const push = require('./push')
 const { isTailscaleConnected } = require('./tailscale')
 const { runCommand, splitWords } = require('./commands')
 const { startCommandSocket, stopCommandSocket } = require('./commandSocket')
+const { requestAuth } = require('./requestAuth')
+const accounts = require('./accounts')
 const { resolveMusicLink, MusicLinkError } = require('./musicLinks')
 
 // Bundled at build time from wger.de's public exercise database (English
@@ -121,6 +123,9 @@ fastify.register(require('@fastify/cors'), {
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
 })
 
+// After CORS, so that the browser can read a refused request's answer.
+fastify.register(requestAuth)
+
 fastify.register(require('@fastify/multipart'), {
   limits: { fileSize: 8 * 1024 * 1024, files: 1 },
 })
@@ -165,7 +170,8 @@ function parseExerciseRow(row) {
   }
 }
 
-fastify.get('/api/users', async () => {
+fastify.get('/api/users', async (request) => {
+  if (request.session) return [accounts.describeUser(request.session.user_id).user]
   return db.prepare('SELECT id, name FROM users ORDER BY id').all()
 })
 
@@ -1787,6 +1793,9 @@ fastify.listen({ port: PORT, host: HOST }, (err) => {
     logInfo('Tailscale: connected')
   } else {
     logWarn('Tailscale: not connected')
+  }
+  if (accounts.LOGIN_REQUIRED && !accounts.GOOGLE_CLIENT_ID) {
+    logWarn('REQUIRE_LOGIN is on but GOOGLE_CLIENT_ID is missing, so nobody can log in')
   }
   // openai.js quietly falls back to its default for an unusable window, so
   // say so here instead of leaving a typo in .env unnoticed.

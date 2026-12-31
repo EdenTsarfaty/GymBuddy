@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const db = require('../db')
+const accounts = require('../accounts')
 const { version } = require('../../package.json')
 const { listLocations } = require('../backup')
 const { SERVER_LOG_PATH } = require('../logger')
@@ -12,6 +13,11 @@ const { formatPairs, formatDate, formatSize } = require('./format')
 const DEFAULT_LOG_LINES = 20
 const MAX_LOG_LINES = 500
 
+function describeLogin() {
+  const state = accounts.LOGIN_REQUIRED ? 'required' : 'not required'
+  return accounts.GOOGLE_CLIENT_ID ? state : `${state}, Google login is not set up`
+}
+
 async function showStatus(io) {
   const { ok, message } = await checkOpenAIHealth()
   const { bavail, bsize } = fs.statfsSync(path.dirname(SERVER_LOG_PATH))
@@ -22,6 +28,7 @@ async function showStatus(io) {
     ['Free disk space', `${(bavail * bsize / 1024 ** 3).toFixed(1)} GB`],
     ['Tailscale', isTailscaleConnected() ? 'connected' : 'NOT connected'],
     ['OpenAI', ok ? 'working' : `NOT working: ${message}`],
+    ['Login', describeLogin()],
     ['Notifications', pushEnabled ? 'on' : 'off (no VAPID keys in .env)'],
     ...listLocations().map(({ folder, lastBackup, status }, i) => (
       [`Backup ${i + 1}`, `${status}, last ${lastBackup ? formatDate(lastBackup) : 'never'}, ${folder}`]
