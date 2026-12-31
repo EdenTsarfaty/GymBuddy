@@ -6,12 +6,13 @@ const { countTokens } = require('./tokenizer')
 // free to diverge without a refactor. Both come from the environment (see
 // .env.example) and fall back to gpt-6-luna, OpenAI's current
 // low-cost model. It replaced gpt-5.6-luna on 2026-12-30: about even in a small
-// side-by-side test through this code, and cheaper.
+// side-by-side test through this code, and cheaper. Read each time, so the
+// `model set` command applies without a restart.
 const DEFAULT_MODEL = 'gpt-6-luna'
-const OPENAI_MODEL = process.env.OPENAI_MODEL || DEFAULT_MODEL
-const PLAN_MODEL = process.env.OPENAI_PLAN_MODEL || DEFAULT_MODEL
+const getExerciseModel = () => process.env.OPENAI_MODEL || DEFAULT_MODEL
+const getPlanModel = () => process.env.OPENAI_PLAN_MODEL || DEFAULT_MODEL
 
-// The chat's total token window (input + output) for PLAN_MODEL, from
+// The chat's total token window (input + output) for the plan model, from
 // OPENAI_CONTEXT_WINDOW. The default is gpt-6-luna's: 1,050,000 context,
 // 128,000 max output (per developers.openai.com/api/docs/models).
 // This has always tracked the active model's real window, not an arbitrarily
@@ -272,7 +273,7 @@ async function generatePlanStructure(profile, settings, savedNames, onLog) {
   // goals/experience/days-per-week, and weekly muscle-group balance all get
   // decided here — everything downstream (structure, exercise lists)
   // inherits whatever quality this stage settles on.
-  const r1 = await callOpenAI({ model: PLAN_MODEL, messages: stage1Messages, reasoning_effort: 'high' })
+  const r1 = await callOpenAI({ model: getPlanModel(), messages: stage1Messages, reasoning_effort: 'high' })
   const reasoning = r1.choices[0].message.content
   if (onLog) onLog('plan_reasoning', reasoning)
 
@@ -311,7 +312,7 @@ async function generatePlanStructure(profile, settings, savedNames, onLog) {
   // committing to specific days (not just restate stage 1's reasoning) —
   // enough real logic left here to warrant the same effort as stage 1.
   const r2 = await callOpenAI({
-    model: PLAN_MODEL,
+    model: getPlanModel(),
     messages: stage2Messages,
     response_format: { type: 'json_schema', json_schema: { name: 'plan_days', strict: true, schema: PLAN_DAYS_SCHEMA } },
     reasoning_effort: 'high',
@@ -350,7 +351,7 @@ ${savedNamesLines(savedNames).join('\n')}`,
   // More domain pattern-matching against the given examples than open-ended
   // reasoning — the hard combinatorial work already happened in stages 1-2.
   const r3 = await callOpenAI({
-    model: PLAN_MODEL,
+    model: getPlanModel(),
     messages: stage3Messages,
     response_format: { type: 'json_schema', json_schema: { name: 'plan_exercises', strict: true, schema: PLAN_EXERCISES_SCHEMA } },
     reasoning_effort: 'medium',
@@ -462,7 +463,7 @@ async function generateDayExercises(profile, dayTitle, { currentExercises, comme
   // day — mapping feedback to specific swaps, or designing one day from
   // scratch — so it doesn't need the weekly cyclic-spacing math that earns
   // that call 'high'.
-  const r1 = await callOpenAI({ model: PLAN_MODEL, messages: stage1Messages, reasoning_effort: 'medium' })
+  const r1 = await callOpenAI({ model: getPlanModel(), messages: stage1Messages, reasoning_effort: 'medium' })
   const reasoning = r1.choices[0].message.content
   if (onLog) onLog('day_regen_reasoning', reasoning)
 
@@ -489,7 +490,7 @@ async function generateDayExercises(profile, dayTitle, { currentExercises, comme
   ]
 
   const r2 = await callOpenAI({
-    model: PLAN_MODEL,
+    model: getPlanModel(),
     messages: stage2Messages,
     response_format: { type: 'json_schema', json_schema: { name: 'day_exercises', strict: true, schema: DAY_EXERCISES_SCHEMA } },
     reasoning_effort: 'medium',
@@ -673,7 +674,7 @@ async function runChatWithTools(messages) {
 
   for (let round = 0; round < MAX_CHAT_TOOL_ROUNDS; round++) {
     const data = await callOpenAI({
-      model: PLAN_MODEL,
+      model: getPlanModel(),
       messages,
       tools: CHAT_TOOLS,
       tool_choice: 'auto',
@@ -739,10 +740,10 @@ function describeOpenAIError(err) {
   return `OpenAI error: ${err?.message || err}`
 }
 
-async function checkOpenAIHealth() {
+async function checkOpenAIHealth(model = getExerciseModel()) {
   try {
     await callOpenAI({
-      model: OPENAI_MODEL,
+      model,
       messages: [{ role: 'user', content: 'ping' }],
       // Reasoning counts towards the limit, and could use up all of it.
       reasoning_effort: 'none',
@@ -760,7 +761,7 @@ async function runWithTools(messages, schema, schemaName) {
       messages[messages.length - 1].role === 'user'
 
     const data = await callOpenAI({
-      model: OPENAI_MODEL,
+      model: getExerciseModel(),
       messages,
       tools: [YOUTUBE_TOOL],
       tool_choice: isFirst ? 'required' : 'auto',
@@ -1103,12 +1104,12 @@ const PHOTO_IDENTIFY_SCHEMA = {
 // caller is responsible for having already re-encoded the upload through a
 // real image decoder first (see exercisePhotos.reencodeForAnalysis), the
 // same way exercise photo uploads are neutralized before being trusted.
-// Uses PLAN_MODEL (not the lighter OPENAI_MODEL used for routine per-
+// Uses the plan model (not the lighter exercise model used for routine per-
 // exercise generation) since a wrong or vague guess here compounds — it
 // becomes the title fed into generateExerciseData right after.
 async function identifyExerciseFromPhoto(imageDataUrl) {
   const data = await callOpenAI({
-    model: PLAN_MODEL,
+    model: getPlanModel(),
     messages: [
       {
         role: 'system',
@@ -1130,4 +1131,4 @@ async function identifyExerciseFromPhoto(imageDataUrl) {
   return JSON.parse(data.choices[0].message.content).name
 }
 
-module.exports = { generateExerciseData, generateSwapExercise, generatePlanStructure, generateDayExercises, generateChatReply, findVideoForExercise, searchYouTube, checkOpenAIHealth, describeOpenAIError, identifyExerciseFromPhoto, DEFAULT_CONTEXT_WINDOW }
+module.exports = { getExerciseModel, getPlanModel, getChatContextWindow: () => CHAT_CONTEXT_WINDOW, generateExerciseData, generateSwapExercise, generatePlanStructure, generateDayExercises, generateChatReply, findVideoForExercise, searchYouTube, checkOpenAIHealth, describeOpenAIError, identifyExerciseFromPhoto, DEFAULT_CONTEXT_WINDOW }

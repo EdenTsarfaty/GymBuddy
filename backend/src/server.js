@@ -4,7 +4,8 @@ const fastify = require('fastify')({ logger: false })
 const db = require('./db')
 const { generateExerciseData, generateSwapExercise, generatePlanStructure, generateDayExercises, generateChatReply, findVideoForExercise, searchYouTube, checkOpenAIHealth, describeOpenAIError, identifyExerciseFromPhoto, DEFAULT_CONTEXT_WINDOW } = require('./openai')
 const { writeLLMLog, logRequest, logError, logInfo, logWarn, logCli, logCliBlock, logStartup, cli } = require('./logger')
-const { maybeBackupDatabase } = require('./backup')
+const { version } = require('../package.json')
+const { runDueBackups } = require('./backup')
 const { maybeSyncExerciseNames, exerciseNamesPath } = require('./wgerSync')
 const { sweepDeletedExercises, sweepUnusedExercises } = require('./exerciseSweep')
 const photoSweep = require('./photoSweep')
@@ -16,6 +17,8 @@ const exercisePhotos = require('./exercisePhotos')
 const savedExercises = require('./savedExercises')
 const push = require('./push')
 const { isTailscaleConnected } = require('./tailscale')
+const { runCommand, splitWords } = require('./commands')
+const { startCommandSocket, stopCommandSocket } = require('./commandSocket')
 const { resolveMusicLink, MusicLinkError } = require('./musicLinks')
 
 // Bundled at build time from wger.de's public exercise database (English
@@ -29,13 +32,13 @@ const { resolveMusicLink, MusicLinkError } = require('./musicLinks')
 let EXERCISE_NAMES = JSON.parse(fs.readFileSync(exerciseNamesPath(), 'utf-8'))
 
 // Both of these internally no-op unless enough time has passed since their
-// last real run (3 days for backups, 7 for the wger sync), so a daily timer
+// last real run (`backup frequency` for backups, 7 days for the wger sync), so a timer
 // is just the trigger cadence — it's cheap to call more often than that. A
 // recurring timer (rather than a one-shot startup call) is needed because
 // this server process can stay up for weeks without restarting, and a
 // startup-only check would only ever get one chance to fire.
-maybeBackupDatabase()
-setInterval(maybeBackupDatabase, 24 * 60 * 60 * 1000)
+runDueBackups({ verbose: true })
+setInterval(runDueBackups, 60 * 60 * 1000)
 
 // Re-checks wger's exercise names and refreshes the bundled dataset above if
 // anything changed (see wgerSync.js).
@@ -66,175 +69,27 @@ checkOpenAIHealth().then((result) => {
   }
 })
 
-const API_KEY_PROVIDERS = {
-  openai: 'OPENAI_API_KEY',
-  youtube: 'YOUTUBE_API_KEY',
-  serper: 'SERPER_API_KEY',
+// Commands typed into the server's own terminal. The list is in commands/.
+let answerTerminalQuestion = null
+
+const terminal = {
+  print: logCli,
+  printBlock: logCliBlock,
+  ask: (question) => new Promise((resolve) => {
+    logCli(question)
+    answerTerminalQuestion = resolve
+  }),
 }
-
-const CLI_COMMANDS = [
-  { cmd: 'user add <name>', desc: 'Create a new user' },
-  { cmd: 'user remove <name>', desc: 'Delete a user and all their data (asks to confirm)' },
-  { cmd: 'user rename <old> <new>', desc: 'Rename a user' },
-  { cmd: `api-key <${Object.keys(API_KEY_PROVIDERS).join('|')}> <key>`, desc: 'Set a provider API key (asks to confirm if one is already set)' },
-  { cmd: 'restart', desc: 'Restart the server' },
-  { cmd: 'exit', desc: 'Shut down the server' },
-  { cmd: 'help', desc: 'List available commands' },
-]
-
-// Formats a subset of CLI_COMMANDS (matched by cmd prefix) into aligned
-// "cmd — description" lines for both the full help listing and per-group
-// usage hints shown after a partial/invalid command.
-function formatCommandHelp(commands) {
-  const width = Math.max(...commands.map((c) => c.cmd.length))
-  return commands.map((c) => `${c.cmd.padEnd(width)}  — ${c.desc}`)
-}
-
-function showUserUsage() {
-  logCliBlock('Usage:', formatCommandHelp(CLI_COMMANDS.filter((c) => c.cmd.startsWith('user '))))
-}
-
-function showApiKeyUsage() {
-  logCliBlock('Usage:', formatCommandHelp(CLI_COMMANDS.filter((c) => c.cmd.startsWith('api-key '))))
-}
-
-const ENV_PATH = path.join(__dirname, '..', '.env')
-
-// Updates (or adds) a KEY=value line in .env and applies it to the running
-// process immediately — every call site reads process.env at request time,
-// not a module-load-time const, so no restart is needed for it to take effect.
-function setEnvKey(envKey, value) {
-  let content = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : ''
-  const line = `${envKey}=${value}`
-  const regex = new RegExp(`^${envKey}=.*$`, 'm')
-  if (regex.test(content)) {
-    content = content.replace(regex, () => line)
-  } else {
-    if (content && !content.endsWith('\n')) content += '\n'
-    content += `${line}\n`
-  }
-  fs.writeFileSync(ENV_PATH, content, 'utf8')
-  process.env[envKey] = value
-}
-
-let pendingConfirm = null
 
 cli.on('line', (line) => {
-  const trimmed = line.trim()
-
-  if (pendingConfirm) {
-    const answer = trimmed.toLowerCase()
-    const onConfirm = pendingConfirm
-    pendingConfirm = null
-    if (answer === 'y' || answer === 'yes') {
-      onConfirm()
-    } else {
-      logCli('Cancelled.')
-    }
+  if (answerTerminalQuestion) {
+    const answer = answerTerminalQuestion
+    answerTerminalQuestion = null
+    answer(line)
     return
   }
-
-  if (!trimmed) return
-
-  if (/^help$/i.test(trimmed)) {
-    logCliBlock('Available commands:', formatCommandHelp(CLI_COMMANDS))
-    return
-  }
-
-  if (/^restart$/i.test(trimmed)) {
-    logCli('Restarting server...')
-    fastify.close(() => process.exit(0))
-    return
-  }
-
-  if (/^exit$/i.test(trimmed)) {
-    logCli('Shutting down...')
-    fastify.close(() => process.exit(0))
-    return
-  }
-
-  if (/^user\b/i.test(trimmed)) {
-    const addMatch = trimmed.match(/^user add (.+)$/i)
-    if (addMatch) {
-      const name = addMatch[1].trim()
-      if (!name) {
-        showUserUsage()
-        return
-      }
-      const result = db.prepare('INSERT INTO users (name) VALUES (?)').run(name)
-      db.prepare('INSERT OR IGNORE INTO user_profile (id) VALUES (?)').run(result.lastInsertRowid)
-      logCli(`Added user "${name}" (id ${result.lastInsertRowid})`)
-      return
-    }
-
-    const removeMatch = trimmed.match(/^user remove (.+)$/i)
-    if (removeMatch) {
-      const name = removeMatch[1].trim()
-      const user = db.prepare('SELECT id, name FROM users WHERE name = ? COLLATE NOCASE').get(name)
-      if (!user) {
-        logCli(`No user named "${name}"`)
-        return
-      }
-      logCli(`Remove user "${user.name}" (id ${user.id}) and all their data? (y/n)`)
-      pendingConfirm = () => {
-        db.prepare('DELETE FROM chat_messages WHERE saved_exercise_id IN (SELECT id FROM saved_exercises WHERE user_id = ?)').run(user.id)
-        db.prepare('DELETE FROM exercises WHERE user_id = ?').run(user.id)
-        db.prepare('DELETE FROM saved_exercises WHERE user_id = ?').run(user.id)
-        db.prepare('DELETE FROM day_plans WHERE user_id = ?').run(user.id)
-        db.prepare('DELETE FROM user_profile WHERE id = ?').run(user.id)
-        db.prepare('DELETE FROM users WHERE id = ?').run(user.id)
-        logCli(`Removed user "${user.name}" (id ${user.id}) and all their data`)
-      }
-      return
-    }
-
-    const renameMatch = trimmed.match(/^user rename (\S+) (\S+)$/i)
-    if (renameMatch) {
-      const [, oldName, newName] = renameMatch
-      const user = db.prepare('SELECT id, name FROM users WHERE name = ? COLLATE NOCASE').get(oldName)
-      if (!user) {
-        logCli(`No user named "${oldName}"`)
-        return
-      }
-      db.prepare('UPDATE users SET name = ? WHERE id = ?').run(newName, user.id)
-      logCli(`Renamed user "${user.name}" to "${newName}" (id ${user.id})`)
-      return
-    }
-
-    showUserUsage()
-    return
-  }
-
-  if (/^api-key\b/i.test(trimmed)) {
-    const apiKeyMatch = trimmed.match(/^api-key (\S+) (\S+)$/i)
-    if (apiKeyMatch) {
-      const [, providerArg, newKey] = apiKeyMatch
-      const envKey = API_KEY_PROVIDERS[providerArg.toLowerCase()]
-      if (!envKey) {
-        // Not repeated back: if the two values were swapped, this is the key.
-        logCli('Unknown provider.')
-        showApiKeyUsage()
-        return
-      }
-      const apply = () => {
-        setEnvKey(envKey, newKey)
-        logCli(`Updated ${envKey}`)
-      }
-      if (process.env[envKey]) {
-        logCli(`${envKey} is already set. Overwrite? (y/n)`)
-        pendingConfirm = apply
-      } else {
-        apply()
-      }
-      return
-    }
-
-    showApiKeyUsage()
-    return
-  }
-
-  // Not repeated back: a mistyped api-key command would put the key in the log.
-  logCli('Unknown command. Type "help" for a list of commands.')
+  if (!line.trim()) return
+  runCommand(splitWords(line), terminal).catch((err) => logError('terminal command', err))
 })
 
 fastify.addHook('onResponse', (request, reply, done) => {
@@ -1921,12 +1776,12 @@ fastify.listen({ port: PORT, host: HOST }, (err) => {
     logError('startup', err)
     process.exit(1)
   }
-  logStartup(PORT)
+  logStartup(PORT, version)
   // Explicit, dated entry in server.log (logStartup above is just the
   // pretty console banner — it never touches the log file) — this is what
   // makes a "was the server even running at 8am" question answerable from
   // the log alone instead of having to infer it from indirect timing.
-  logInfo(`Server started (pid ${process.pid}, port ${PORT})`)
+  logInfo(`Server ${version} started (pid ${process.pid}, port ${PORT})`)
   if (isTailscaleConnected()) {
     logInfo('Tailscale: connected')
   } else {
@@ -1939,15 +1794,35 @@ fastify.listen({ port: PORT, host: HOST }, (err) => {
     logWarn(`OPENAI_CONTEXT_WINDOW="${contextWindow}" is not a positive whole number; using the default (${DEFAULT_CONTEXT_WINDOW})`)
   }
   push.startScheduler()
+  startCommandSocket()
 })
 
-// Catches Ctrl+C, a `kill`, and node --watch's restart-on-file-change (which
-// sends SIGTERM to the old process before starting the new one) — without
-// this, any shutdown that isn't the CLI's own `restart`/`exit` commands left
-// no trace at all in the log.
+// How long requests may take to finish during a shutdown. Shorter than the 90
+// seconds systemd waits by default before killing the process.
+const SHUTDOWN_TIMEOUT_MS = 30 * 1000
+
+let shuttingDown = false
+
+// Catches Ctrl+C, a `kill`, `systemctl stop`, and node --watch's
+// restart-on-file-change (which sends SIGTERM to the old process before
+// starting the new one).
 function handleShutdownSignal(signal) {
+  // npm can pass on a signal the process already got itself.
+  if (shuttingDown) return
+  shuttingDown = true
   logInfo(`Server shutting down (${signal})`)
-  fastify.close(() => process.exit(0))
+
+  const stop = () => {
+    db.close()
+    logInfo('Server stopped')
+    process.exit(0)
+  }
+  setTimeout(() => {
+    logWarn(`Some requests didn't finish within ${SHUTDOWN_TIMEOUT_MS / 1000}s, stopping anyway`)
+    stop()
+  }, SHUTDOWN_TIMEOUT_MS)
+  stopCommandSocket()
+  fastify.close(stop)
 }
 process.on('SIGINT', () => handleShutdownSignal('SIGINT'))
 process.on('SIGTERM', () => handleShutdownSignal('SIGTERM'))

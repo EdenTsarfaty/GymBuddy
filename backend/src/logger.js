@@ -162,23 +162,23 @@ function logCli(message) {
   printLines([`${COLOR.dim}[${ts}]${COLOR.reset} ${COLOR.magenta}${COLOR.bold}[CLI]${COLOR.reset} ${message}`])
 }
 
+// Only shown, not saved: these are lists, help and the log itself.
 function logCliBlock(title, items) {
   const ts = timestamp()
-  appendServerLog(`[${ts}] [CLI] ${title}\n${items.map((i) => `  ${i}`).join('\n')}`)
   printLines([
     `${COLOR.dim}[${ts}]${COLOR.reset} ${COLOR.magenta}${COLOR.bold}[CLI]${COLOR.reset} ${title}`,
     ...items.map((i) => `  ${COLOR.dim}${i}${COLOR.reset}`),
   ])
 }
 
-function logStartup(port) {
+function logStartup(port, version) {
   writeLines([
     '',
-    `  ${COLOR.cyan}${COLOR.bold}GymBuddy${COLOR.reset}${COLOR.dim} backend${COLOR.reset}`,
+    `  ${COLOR.cyan}${COLOR.bold}GymBuddy${COLOR.reset}${COLOR.dim} backend ${version}${COLOR.reset}`,
     `  ${COLOR.green}${COLOR.bold}➜${COLOR.reset}  http://localhost:${port}`,
     `  ${COLOR.dim}Logs: backend/data/server.log${COLOR.reset}`,
     '',
   ])
 }
 
-module.exports = { writeLLMLog, logRequest, logError, logInfo, logWarn, logCli, logCliBlock, logStartup, cli }
+module.exports = { SERVER_LOG_PATH, writeLLMLog, logRequest, logError, logInfo, logWarn, logCli, logCliBlock, logStartup, cli }

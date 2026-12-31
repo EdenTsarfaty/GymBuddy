@@ -41,6 +41,13 @@ function disable(userId, password) {
   return true
 }
 
+// For the server's own `user sg-unlock` command, when the password is lost.
+function unlock(userId) {
+  db.prepare(
+    'UPDATE user_profile SET streak_guardian_hash = NULL, streak_guardian_salt = NULL WHERE id = ?',
+  ).run(userId)
+}
+
 function verify(userId, password) {
   const row = db.prepare(
     'SELECT streak_guardian_hash, streak_guardian_salt FROM user_profile WHERE id = ?',
@@ -48,4 +55,4 @@ function verify(userId, password) {
   return verifyPassword(password, row?.streak_guardian_hash, row?.streak_guardian_salt)
 }
 
-module.exports = { isEnabled, setup, disable, verify }
+module.exports = { isEnabled, setup, disable, unlock, verify }

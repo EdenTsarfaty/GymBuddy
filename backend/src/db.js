@@ -3,13 +3,16 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const DATA_DIR = path.join(__dirname, '..', 'data')
-const DB_PATH = path.join(DATA_DIR, 'gymbuddy.db')
+// Another file only while a backup is being prepared for a restore (backup.js).
+const DB_PATH = process.env.GYMBUDDY_DB_PATH || path.join(DATA_DIR, 'gymbuddy.db')
 const EXERCISE_PHOTOS_DIR = path.join(DATA_DIR, 'exercise-photos')
 
 fs.mkdirSync(DATA_DIR, { recursive: true })
 fs.mkdirSync(EXERCISE_PHOTOS_DIR, { recursive: true })
 
-const db = new DatabaseSync(DB_PATH)
+// The timeout is for a restore, which writes to this file from its own
+// connection: queries wait for it instead of failing.
+const db = new DatabaseSync(DB_PATH, { timeout: 5000 })
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -17,8 +20,13 @@ db.exec(`
     name TEXT NOT NULL
   )
 `)
-db.prepare('INSERT OR IGNORE INTO users (id, name) VALUES (1, ?)').run('Eden')
-db.prepare('INSERT OR IGNORE INTO users (id, name) VALUES (2, ?)').run('Ilya')
+// Only for a brand new database: otherwise a removed user would be back after
+// the next restart.
+const isNewDatabase = !db.prepare('SELECT 1 FROM users LIMIT 1').get()
+if (isNewDatabase) {
+  db.prepare('INSERT INTO users (id, name) VALUES (1, ?)').run('Eden')
+  db.prepare('INSERT INTO users (id, name) VALUES (2, ?)').run('Ilya')
+}
 
 // Migration 001 splits this table in two (see migrations/001-saved-exercises.js).
 // Everything here that sets up its original columns must only run before that,
@@ -106,8 +114,7 @@ db.exec(`
   )
 `)
 
-db.prepare('INSERT OR IGNORE INTO user_profile (id) VALUES (1)').run()
-db.prepare('INSERT OR IGNORE INTO user_profile (id) VALUES (2)').run()
+db.prepare('INSERT OR IGNORE INTO user_profile (id) SELECT id FROM users').run()
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS day_plans (
@@ -310,6 +317,6 @@ seedUser(1, [
 ])
 
 // After the schema above, and before any other module prepares statements.
-require('./migrate').runMigrations(db)
+require('./migrate').runMigrations(db, { backupDir: path.join(path.dirname(DB_PATH), 'backups') })
 
 module.exports = db

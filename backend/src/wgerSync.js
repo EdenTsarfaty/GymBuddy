@@ -70,7 +70,7 @@ async function fetchAllEnglishNames() {
 }
 
 // Runs once at server startup, throttled to once per SYNC_INTERVAL_MS via a
-// meta timestamp file (mirrors the maybeBackupDatabase pattern in backup.js).
+// meta timestamp file (mirrors the runDueBackups pattern in backup.js).
 // Cheap path: if wger's total translation count hasn't moved since the last
 // sync, skip the full paginated download entirely. Otherwise it downloads
 // and filters the complete set exactly like the original Phase 5 bundling

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "cd .. && oxlint -c frontend/.oxlintrc.json frontend backend/src backend/migrations",
+    "lint": "cd .. && oxlint -c frontend/.oxlintrc.json frontend backend/src backend/bin backend/migrations",
     "preview": "vite preview"
   },
   "dependencies": {

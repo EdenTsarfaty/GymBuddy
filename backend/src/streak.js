@@ -225,6 +225,24 @@ function recomputeStreak(userId) {
   }
 }
 
+// Why a date can't be frozen by hand, or null if it can.
+function getFreezeProblem(userId, date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return 'The date has to look like 2026-12-19.'
+  const today = todayISODate()
+  if (date >= today) return 'Only a past date can be frozen this way.'
+  syncScheduledWorkouts(userId, today)
+  const row = db.prepare('SELECT performed_date, frozen FROM workout_log WHERE user_id = ? AND scheduled_date = ?').get(userId, date)
+  if (!row) return 'There was no workout planned on that date.'
+  if (row.performed_date) return 'The workout of that date was done, so it needs no freeze.'
+  if (row.frozen) return 'That date is already frozen.'
+  return null
+}
+
+function freezeDate(userId, date) {
+  db.prepare('UPDATE workout_log SET frozen = 1 WHERE user_id = ? AND scheduled_date = ?').run(userId, date)
+  return recomputeStreak(userId)
+}
+
 // Returns null if `scheduledDate` has no workout_log row for this user (either it
 // isn't a scheduled weekday, or it's a past date from before this ever ran for
 // them — no retroactive history, per the no-backfill rule).
@@ -290,6 +308,8 @@ module.exports = {
   syncScheduledWorkouts,
   nextScheduledDateAfter,
   recomputeStreak,
+  getFreezeProblem,
+  freezeDate,
   markPerformed,
   markUnperformed,
   setCardioDone,
