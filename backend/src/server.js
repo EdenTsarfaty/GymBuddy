@@ -604,7 +604,7 @@ fastify.delete('/api/music-links/:slotIndex', async (request, reply) => {
 })
 
 const PROFILE_COLUMNS =
-  'age, height, weight, sex, medical_notes, goals, beginner_mode, workout_reminder, protein_reminder, workout_reminder_time, protein_reminder_delay_minutes, protein_reminder_mode, protein_reminder_days, protein_reminder_time, streak_freeze_until, streak_freeze_from'
+  'age, height, weight, sex, medical_notes, goals, beginner_mode, workout_reminder, protein_reminder, workout_reminder_time, protein_reminder_delay_minutes, protein_reminder_mode, protein_reminder_days, protein_reminder_time, streak_freeze_until, streak_freeze_from, longest_streak'
 
 // Never select streak_guardian_hash/salt into an API response — the hash is
 // derived here into a plain enabled/disabled boolean instead.
@@ -615,6 +615,7 @@ function loadProfile(uid) {
     goals: row.goals ? JSON.parse(row.goals) : [],
     protein_reminder_days: JSON.parse(row.protein_reminder_days),
     streak_guardian_enabled: streakGuardian.isEnabled(uid),
+    ...streak.getWorkoutTotals(uid),
   }
 }
 

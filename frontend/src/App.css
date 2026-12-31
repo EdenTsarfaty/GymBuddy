@@ -2595,6 +2595,147 @@
   user-select: none;
 }
 
+.user-card {
+  margin-bottom: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.user-card-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  /* Tall enough for the name and all three facts, so the card doesn't grow
+     when they load. */
+  min-height: 127px;
+  padding: 16px 16px 14px;
+  box-sizing: border-box;
+}
+
+.user-card-picture {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 50%;
+}
+
+.user-card-picture svg {
+  display: block;
+}
+
+.user-card-details {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.user-card-name {
+  margin-bottom: 4px;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.user-card-fact {
+  font-size: 15px;
+  line-height: 23px;
+  color: var(--text);
+}
+
+.user-card-fact b {
+  font-weight: 700;
+  color: var(--text-h);
+}
+
+.user-card-fact:has(svg) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.user-card-fact svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.user-card-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+
+.user-card-switch {
+  position: relative;
+}
+
+.user-card-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--accent);
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  padding: 7px 10px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.user-card-btn:not(.is-outline):hover {
+  opacity: 0.85;
+}
+
+.user-card-btn.is-outline {
+  color: var(--accent);
+  background: var(--card-bg);
+  border-color: var(--accent-border-light);
+}
+
+.user-card-btn.is-outline:not(:disabled):hover,
+.user-card-btn.is-outline.is-open {
+  border-color: var(--accent);
+}
+
+.user-card-btn:disabled,
+.user-card-btn:disabled:hover {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.user-card-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.4);
+  animation: menu-slide-down 0.15s ease-out;
+  transform-origin: top center;
+}
+
 .settings-row {
   display: flex;
   align-items: center;

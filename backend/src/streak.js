@@ -93,6 +93,14 @@ function getHistory(userId) {
   ).all(userId)
 }
 
+// How many workouts this user has done and the date of the first one (null if
+// there are none yet).
+function getWorkoutTotals(userId) {
+  return db.prepare(
+    'SELECT COUNT(performed_date) AS workout_count, MIN(performed_date) AS first_workout_date FROM workout_log WHERE user_id = ?',
+  ).get(userId)
+}
+
 const MAX_SESSION_SEC = 24 * 60 * 60
 
 // Checks a session payload ({ started_at, ended_at, utc_offset_min,
@@ -314,6 +322,7 @@ module.exports = {
   markUnperformed,
   setCardioDone,
   getHistory,
+  getWorkoutTotals,
   weekdayName,
   todayISODate,
 }

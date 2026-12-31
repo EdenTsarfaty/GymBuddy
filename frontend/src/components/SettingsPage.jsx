@@ -8,71 +8,18 @@ import MonitorIcon from './icons/MonitorIcon'
 import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
+import UserCard from './UserCard'
 import { API_BASE } from '../apiBase'
 import { describeDevice, getPushStatus, sendTestPush, subscribeToPush } from '../push'
 
 const THEME_MODES = ['light', 'dark', 'system']
-
-function UserPicker({ users, currentUser, onChangeUser, disabled }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-
-  useEffect(() => {
-    if (!open) return
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [open])
-
-  if (!currentUser) return null
-
-  return (
-    <div className="settings-row">
-      <span className={`settings-row-label ${disabled ? 'is-disabled' : ''}`}>User</span>
-      <div className="dropdown-picker" ref={ref}>
-        <button
-          className={`dropdown-picker-pill ${open ? 'is-open' : ''}`}
-          onClick={() => setOpen((o) => !o)}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          disabled={disabled}
-        >
-          <span>{currentUser.name}</span>
-          <span className={`dropdown-picker-chevron ${open ? 'is-open' : ''}`}>
-            <ChevronLeftIcon size={12} />
-          </span>
-        </button>
-
-        {open && (
-          <div className="dropdown-picker-menu" role="listbox">
-            {users.filter(u => u.id !== currentUser.id).map((user, i) => (
-              <div key={user.id}>
-                {i > 0 && <div className="dropdown-picker-separator" />}
-                <button
-                  className="dropdown-picker-option"
-                  role="option"
-                  aria-selected={false}
-                  onClick={() => { onChangeUser(user); setOpen(false) }}
-                >
-                  {user.name}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 const MUSIC_PROVIDERS = [
   { id: 'none', name: 'None' },
   { id: 'spotify', name: 'Spotify' },
 ]
 
-// Same dropdown shape/behavior as UserPicker above (open state, click-outside
+// Same dropdown shape/behavior as UserCard's Switch user (open state, click-outside
 // to close, filters the current selection out of its own menu) — just
 // pointed at a fixed option list instead of the users array.
 function MusicProviderPicker({ value, onChange, disabled }) {
@@ -638,6 +585,8 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
     streak_freeze_until: null,
     streak_guardian_enabled: false,
   })
+  // Whose profile has been loaded, and the profile itself (null if it failed).
+  const [loaded, setLoaded] = useState({ userId: null, profile: null })
   const [remindersOpen, setRemindersOpen] = useState(false)
   const [streakFreezeOpen, setStreakFreezeOpen] = useState(false)
   const [streakFreezeFlashing, setStreakFreezeFlashing] = useState(false)
@@ -651,15 +600,19 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
 
   useEffect(() => {
     if (!currentUser) return
+    let ignore = false
     fetch(`${API_BASE}/api/profile?user_id=${currentUser.id}`)
       .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
       .then((data) => {
-      if (data) {
-        setProfile({ ...data, goals: data.goals || [] })
-        onChangeBeginnerMode(!!data.beginner_mode)
-      }
-    })
-      .catch(() => {})
+        if (ignore) return
+        setLoaded({ userId: currentUser.id, profile: data })
+        if (data) {
+          setProfile({ ...data, goals: data.goals || [] })
+          onChangeBeginnerMode(!!data.beginner_mode)
+        }
+      })
+    return () => { ignore = true }
     // Only a user switch should load the profile again, not a new callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])
@@ -690,9 +643,16 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
 
   return (
     <div className="settings-list">
-      <UserPicker users={users} currentUser={currentUser} onChangeUser={onChangeUser} disabled={isOffline} />
-
-      <div className="settings-separator" />
+      <UserCard
+        key={currentUser?.id}
+        user={currentUser}
+        users={users}
+        profile={loaded.userId === currentUser?.id ? loaded.profile : null}
+        isLoading={loaded.userId !== currentUser?.id}
+        isOffline={isOffline}
+        onEditProfile={onEditProfile}
+        onChangeUser={onChangeUser}
+      />
 
       <div className="settings-row">
         <span className="settings-row-label">Theme</span>
@@ -732,13 +692,6 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
             System
           </button>
         </div>
-      </div>
-
-      <div className="settings-separator" />
-
-      <div className="settings-row">
-        <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>User workout profile</span>
-        <button className="bio-edit-btn regen-settings-btn" disabled={isOffline} onClick={onEditProfile}>Edit profile</button>
       </div>
 
       <div className="settings-separator" />
