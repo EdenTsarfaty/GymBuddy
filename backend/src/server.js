@@ -211,7 +211,8 @@ cli.on('line', (line) => {
       const [, providerArg, newKey] = apiKeyMatch
       const envKey = API_KEY_PROVIDERS[providerArg.toLowerCase()]
       if (!envKey) {
-        logCli(`Unknown provider "${providerArg}".`)
+        // Not repeated back: if the two values were swapped, this is the key.
+        logCli('Unknown provider.')
         showApiKeyUsage()
         return
       }
@@ -232,7 +233,8 @@ cli.on('line', (line) => {
     return
   }
 
-  logCli(`Unknown command: "${trimmed}". Type "help" for a list of commands.`)
+  // Not repeated back: a mistyped api-key command would put the key in the log.
+  logCli('Unknown command. Type "help" for a list of commands.')
 })
 
 fastify.addHook('onResponse', (request, reply, done) => {
