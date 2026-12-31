@@ -34,6 +34,9 @@ import { cardioIconFor } from './components/icons/cardioIcons'
 import HomeBanner from './components/HomeBanner'
 import LogSessionSheet from './components/LogSessionSheet'
 import { API_BASE } from './apiBase'
+import { apiFetch } from './apiFetch'
+import { CURRENT_USER_STORAGE_KEY } from './login'
+import { THEME_MODE_STORAGE_KEY, getInitialThemeMode, resolveTheme } from './theme'
 import { meowifyDocument } from './meowify'
 import { applyServerCard, isSameExercise, updateShared } from './sharedExercise'
 import { useRegisterSW } from 'virtual:pwa-register/react'
@@ -47,10 +50,8 @@ const APP_VERSION = 'RC 0.10.1'
 // ever sharing a vertical band.
 const NYAN_CAT_SLOT_PERCENTS = [10, 26, 42, 58, 74, 90]
 const NYAN_CAT_SPAWN_INTERVAL_MS = 8000
-const THEME_MODE_STORAGE_KEY = 'gymbuddy-theme-mode'
 const BEGINNER_MODE_STORAGE_KEY = 'gymbuddy-beginner-mode'
 const MUSIC_PROVIDER_STORAGE_KEY = 'gymbuddy-music-provider'
-const CURRENT_USER_STORAGE_KEY = 'gymbuddy-current-user-id'
 const PENDING_EDITS_STORAGE_KEY = 'gymbuddy-pending-edits'
 const PENDING_CARDIO_STORAGE_KEY = 'gymbuddy-pending-cardio'
 const STREAK_FREEZE_SUSPEND_STORAGE_KEY = 'gymbuddy-streak-freeze-suspended-until'
@@ -375,27 +376,15 @@ function getInitialMusicProvider() {
   return localStorage.getItem(MUSIC_PROVIDER_STORAGE_KEY) || 'none'
 }
 
-function getInitialThemeMode() {
-  const stored = localStorage.getItem(THEME_MODE_STORAGE_KEY)
-  if (stored === 'light' || stored === 'dark' || stored === 'system') return stored
-  return 'system'
-}
-
-function resolveTheme(mode) {
-  if (mode === 'system') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  }
-  return mode
-}
-
-function App() {
+// `login` is null when the server has no login, and then any user can be picked.
+function App({ login, onLogOut }) {
   const [view, setView] = useState('home')
   const [themeMode, setThemeMode] = useState(getInitialThemeMode)
   const [beginnerMode, setBeginnerMode] = useState(getInitialBeginnerMode)
   const [musicProvider, setMusicProvider] = useState(getInitialMusicProvider)
   const [resolvedTheme, setResolvedTheme] = useState(() => resolveTheme(getInitialThemeMode()))
-  const [users, setUsers] = useState([])
-  const [currentUser, setCurrentUser] = useState(null)
+  const [users, setUsers] = useState(() => (login ? [login.user] : []))
+  const [currentUser, setCurrentUser] = useState(login?.user ?? null)
   const currentUserId = currentUser?.id
   const [allExercises, setAllExercises] = useState([])
   const [completedExerciseIds, setCompletedExerciseIds] = useState(() => new Set())
@@ -435,7 +424,7 @@ function App() {
   function recordExerciseCompletion(id, completed) {
     if (!currentUser) return
     const endpoint = completed ? 'exercise-complete' : 'exercise-uncomplete'
-    fetch(`${API_BASE}/api/workout-log/${endpoint}`, {
+    apiFetch(`/api/workout-log/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUser.id, exercise_id: id }),
@@ -591,7 +580,7 @@ function App() {
 
   function flushPendingEdits() {
     for (const [id, { updates }] of pendingEditsRef.current) {
-      fetch(`${API_BASE}/api/exercises/${id}`, {
+      apiFetch(`/api/exercises/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -800,12 +789,13 @@ function App() {
   }, [themeMode])
 
   useEffect(() => {
+    if (login) return
     const controller = new AbortController()
     // Longer than the service worker's own 4s networkTimeoutSeconds, so it
     // always gets a chance to fall back to cache before we abort the request.
     const timeout = setTimeout(() => controller.abort(), 8000)
 
-    fetch(`${API_BASE}/api/users`, { signal: controller.signal })
+    apiFetch(`/api/users`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         setUsers(data)
@@ -820,7 +810,7 @@ function App() {
         setLoading(false)
       })
       .finally(() => clearTimeout(timeout))
-  }, [])
+  }, [login])
 
   useEffect(() => {
     if (!currentUser) return
@@ -834,11 +824,11 @@ function App() {
     const timeout = setTimeout(() => controller.abort(), 8000)
 
     Promise.all([
-      fetch(`${API_BASE}/api/exercises?user_id=${currentUser.id}`, { signal: controller.signal }).then((res) => {
+      apiFetch(`/api/exercises?user_id=${currentUser.id}`, { signal: controller.signal }).then((res) => {
         if (!res.ok) throw new Error('Failed to load exercises')
         return res.json()
       }),
-      fetch(`${API_BASE}/api/day-plans?user_id=${currentUser.id}`, { signal: controller.signal }).then((r) => r.ok ? r.json() : []),
+      apiFetch(`/api/day-plans?user_id=${currentUser.id}`, { signal: controller.signal }).then((r) => r.ok ? r.json() : []),
     ])
       .then(([exercisesData, plans]) => {
         // Reapply any still-unsent edits on top of the fetched data — if we're
@@ -877,7 +867,7 @@ function App() {
   useEffect(() => {
     if (!currentUser) return
     const controller = new AbortController()
-    fetch(`${API_BASE}/api/workout-log/history?user_id=${currentUser.id}`, { signal: controller.signal })
+    apiFetch(`/api/workout-log/history?user_id=${currentUser.id}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then(setWorkoutLog)
       .catch(() => {})
@@ -893,7 +883,7 @@ function App() {
     if (!currentUser) return
     const controller = new AbortController()
     const todayISO = toISODate(new Date())
-    fetch(`${API_BASE}/api/workout-log/day?user_id=${currentUser.id}&date=${todayISO}`, { signal: controller.signal })
+    apiFetch(`/api/workout-log/day?user_id=${currentUser.id}&date=${todayISO}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then((rows) => {
         const ids = rows.filter((row) => row.completed && row.exercise_id != null).map((row) => row.exercise_id)
@@ -909,7 +899,7 @@ function App() {
   useEffect(() => {
     if (!currentUser) return
     const controller = new AbortController()
-    fetch(`${API_BASE}/api/profile?user_id=${currentUser.id}`, { signal: controller.signal })
+    apiFetch(`/api/profile?user_id=${currentUser.id}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => setUserSex(data?.sex || null))
       .catch(() => {})
@@ -923,7 +913,7 @@ function App() {
     }
     const controller = new AbortController()
     setHistoryLoading(true)
-    fetch(`${API_BASE}/api/workout-log/day?user_id=${currentUser.id}&date=${historyDate}`, { signal: controller.signal })
+    apiFetch(`/api/workout-log/day?user_id=${currentUser.id}&date=${historyDate}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : []))
       .then(setHistoryEntries)
       .catch(() => {})
@@ -934,7 +924,7 @@ function App() {
   useEffect(() => {
     if (!currentUser) return
     const controller = new AbortController()
-    fetch(`${API_BASE}/api/workout-log/streak?user_id=${currentUser.id}`, { signal: controller.signal })
+    apiFetch(`/api/workout-log/streak?user_id=${currentUser.id}`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => { if (data) setStreak(data) })
       .catch(() => {})
@@ -1054,7 +1044,7 @@ function App() {
     if (!entry) return
     const body = { user_id: uid, scheduled_date: date, done: entry.done }
     if (entry.done && entry.session !== undefined) body.session = entry.session
-    fetch(`${API_BASE}/api/workout-log/cardio-done`, {
+    apiFetch(`/api/workout-log/cardio-done`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -1106,7 +1096,7 @@ function App() {
       .filter((item) => !baseline.has(item.id))
       .map((item) => item.id)
     cascadeStartSnapshotRef.current = null
-    fetch(`${API_BASE}/api/workout-log/complete`, {
+    apiFetch(`/api/workout-log/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUser.id, scheduled_date: scheduledDate, performed_date: todayISO }),
@@ -1151,7 +1141,7 @@ function App() {
   }
 
   function postUncompleteDay(scheduledDate) {
-    return fetch(`${API_BASE}/api/workout-log/uncomplete`, {
+    return apiFetch(`/api/workout-log/uncomplete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUser.id, scheduled_date: scheduledDate }),
@@ -1412,7 +1402,7 @@ function App() {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 4000)
 
-    fetch(`${API_BASE}/api/exercises/${id}`, {
+    apiFetch(`/api/exercises/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updates),
@@ -1436,7 +1426,7 @@ function App() {
   }
 
   function swapExercise(id, reason, otherText) {
-    return fetch(`${API_BASE}/api/exercises/${id}/swap`, {
+    return apiFetch(`/api/exercises/${id}/swap`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reason, other_text: otherText }),
@@ -1609,7 +1599,7 @@ function App() {
     setPlanStructure(null)
 
     try {
-      const res = await fetch(`${API_BASE}/api/plan/structure`, {
+      const res = await apiFetch(`/api/plan/structure`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1632,7 +1622,7 @@ function App() {
         structure.map((dayPlan, dayIndex) =>
           Promise.all(
             dayPlan.exercises.map(async (exerciseName, position) => {
-              await fetch(`${API_BASE}/api/exercises/generate`, {
+              await apiFetch(`/api/exercises/generate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title: exerciseName, day: dayPlan.day, user_id: currentUser.id, sort_order: position }),
@@ -2101,6 +2091,8 @@ function App() {
               setCurrentUser(user)
               localStorage.setItem(CURRENT_USER_STORAGE_KEY, String(user.id))
             }}
+            googlePicture={login?.picture}
+            onLogOut={login ? onLogOut : null}
             flashStreakFreeze={settingsFlashToken}
             onStreakFreezeChange={() => setWorkoutLogRefreshKey((k) => k + 1)}
           />

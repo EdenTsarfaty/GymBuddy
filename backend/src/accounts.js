@@ -3,7 +3,11 @@ const { createRemoteJWKSet, jwtVerify } = require('jose')
 const db = require('./db')
 const { inTransaction, insertUser, makeUniqueName } = require('./users')
 
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID?.trim() || null
+const CLIENT_ID = process.env.GOOGLE_CLIENT_ID?.trim() || null
+const CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET?.trim() || null
+// Google login needs both, and is off without them.
+const GOOGLE_CLIENT_ID = CLIENT_SECRET && CLIENT_ID
+const IS_GOOGLE_HALF_SET_UP = !CLIENT_ID !== !CLIENT_SECRET
 const LOGIN_REQUIRED = process.env.REQUIRE_LOGIN?.trim().toLowerCase() === 'true'
 
 // Fetched when first needed, then cached and refreshed as Google rotates them.
@@ -14,24 +18,68 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const SESSION_IDLE_MS = 180 * DAY_MS
 
 // A login that was refused, with the status and message the app gets.
+// `refusedEmail` is set when the address simply hasn't been let in.
 class LoginError extends Error {
-  constructor(statusCode, message) {
+  constructor(statusCode, message, refusedEmail) {
     super(message)
     this.statusCode = statusCode
+    this.refusedEmail = refusedEmail
   }
 }
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex')
 
-// Checks that Google signed this for GymBuddy and that it's still valid.
-async function verifyGoogleCredential(credential) {
+// Swaps the one-time code of Google's popup for { id_token, access_token }.
+async function exchangeCode(code) {
   if (!GOOGLE_CLIENT_ID) throw new LoginError(503, 'Google login is not set up on this server')
-  if (typeof credential !== 'string' || !credential) throw new LoginError(400, 'credential is required')
+  if (typeof code !== 'string' || !code) throw new LoginError(400, 'code is required')
+  let res, body
+  try {
+    res = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        // What Google expects for a code that came from a popup.
+        redirect_uri: 'postmessage',
+      }),
+      signal: AbortSignal.timeout(10000),
+    })
+    body = await res.json()
+  } catch {
+    throw new LoginError(503, 'Could not reach Google to check the login')
+  }
+  if (res.ok) return body
+  // The code was wrong, already used or too old.
+  if (body.error === 'invalid_grant') throw new LoginError(401, 'Google login failed, please try again')
+  // Anything else is about the setup, such as a wrong client secret.
+  throw new LoginError(502, `Google refused the login: ${body.error} (${body.error_description ?? 'no details'})`)
+}
+
+// The ID token often has no picture, but the profile does. A login never fails
+// over a picture.
+async function fetchPicture({ sub }, accessToken) {
+  try {
+    const res = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(4000),
+    })
+    const profile = res.ok ? await res.json() : null
+    return profile?.sub === sub ? profile.picture : null
+  } catch {
+    return null
+  }
+}
+
+// Checks that Google signed this for GymBuddy and that it's still valid.
+async function verifyIdToken(idToken) {
   let payload
   try {
-    ({ payload } = await jwtVerify(credential, googleKeys, {
+    ({ payload } = await jwtVerify(idToken, googleKeys, {
       algorithms: ['RS256'],
-      audience: GOOGLE_CLIENT_ID,
+      audience: CLIENT_ID,
       issuer: ['https://accounts.google.com', 'accounts.google.com'],
       requiredClaims: ['sub', 'email', 'exp'],
       clockTolerance: 60,
@@ -63,18 +111,22 @@ function createSession(userId) {
   return token
 }
 
-// Logs in with the credential of Google's sign-in button. Someone who was
-// allowed in without a user gets a new one here.
-async function logInWithGoogle(credential) {
-  const google = await verifyGoogleCredential(credential)
+// Logs in with the code of Google's popup. Someone who was allowed in without
+// a user gets a new one here.
+async function logInWithGoogle(code) {
+  const { id_token: idToken, access_token: accessToken } = await exchangeCode(code)
+  const google = await verifyIdToken(idToken)
+  const picture = google.picture ?? await fetchPicture(google, accessToken)
   return inTransaction(() => {
     const account = findAccount(google)
-    if (!account) throw new LoginError(403, `${google.email} is not allowed to use this server`)
+    if (!account) throw new LoginError(403, `${google.email} is not allowed to use this server`, google.email)
 
+    const isNew = account.user_id === null
     const userId = account.user_id ?? insertUser(makeUniqueName(google.name || google.email.split('@')[0]))
-    db.prepare('UPDATE accounts SET user_id = ?, google_sub = ?, picture = ?, last_login_at = ? WHERE id = ?')
-      .run(userId, google.sub, google.picture ?? null, Date.now(), account.id)
-    return { token: createSession(userId), ...describeUser(userId) }
+    // Without a picture this time, the last one stays.
+    db.prepare('UPDATE accounts SET user_id = ?, google_sub = ?, picture = COALESCE(?, picture), last_login_at = ? WHERE id = ?')
+      .run(userId, google.sub, picture ?? null, Date.now(), account.id)
+    return { token: createSession(userId), is_new: isNew, ...describeUser(userId) }
   })
 }
 
@@ -126,6 +178,7 @@ function unlinkEmail(account) {
 
 module.exports = {
   GOOGLE_CLIENT_ID,
+  IS_GOOGLE_HALF_SET_UP,
   LOGIN_REQUIRED,
   LoginError,
   logInWithGoogle,

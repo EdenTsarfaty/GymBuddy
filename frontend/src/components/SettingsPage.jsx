@@ -9,7 +9,7 @@ import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
 import UserCard from './UserCard'
-import { API_BASE } from '../apiBase'
+import { apiFetch } from '../apiFetch'
 import { describeDevice, getPushStatus, sendTestPush, subscribeToPush } from '../push'
 
 const THEME_MODES = ['light', 'dark', 'system']
@@ -458,7 +458,7 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
 
   async function submitGuardianPassword(endpoint, password) {
     try {
-      const res = await fetch(`${API_BASE}/api/streak-guardian/${endpoint}`, {
+      const res = await apiFetch(`/api/streak-guardian/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, password }),
@@ -576,7 +576,7 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
   )
 }
 
-function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, flashStreakFreeze, onStreakFreezeChange }) {
+function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, googlePicture, onLogOut, flashStreakFreeze, onStreakFreezeChange }) {
   const activeIndex = THEME_MODES.indexOf(themeMode)
   const [profile, setProfile] = useState({
     age: null, height: null, weight: null, goals: [],
@@ -601,7 +601,7 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
   useEffect(() => {
     if (!currentUser) return
     let ignore = false
-    fetch(`${API_BASE}/api/profile?user_id=${currentUser.id}`)
+    apiFetch(`/api/profile?user_id=${currentUser.id}`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null)
       .then((data) => {
@@ -622,7 +622,7 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
     // it can't get notifications, since the user's other devices may.
     const updated = { ...profile, ...values, user_id: currentUser?.id }
     setProfile(updated)
-    fetch(`${API_BASE}/api/profile`, {
+    apiFetch(`/api/profile`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
@@ -632,7 +632,7 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
   function saveStreakFreeze(date) {
     const updated = { ...profile, streak_freeze_until: date, user_id: currentUser?.id }
     setProfile(updated)
-    fetch(`${API_BASE}/api/profile`, {
+    apiFetch(`/api/profile`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
@@ -652,6 +652,8 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
         isOffline={isOffline}
         onEditProfile={onEditProfile}
         onChangeUser={onChangeUser}
+        googlePicture={googlePicture}
+        onLogOut={onLogOut}
       />
 
       <div className="settings-row">

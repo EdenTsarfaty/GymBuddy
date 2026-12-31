@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
-import { API_BASE } from '../apiBase'
+import { apiFetch } from '../apiFetch'
 import CheckIcon from './icons/CheckIcon'
 import PlusIcon from './icons/PlusIcon'
 import XIcon from './icons/XIcon'
@@ -49,7 +49,7 @@ function MusicLinkSlot({ slotIndex, slot, userId, removeMode, isOffline, onSaved
     setLoading(true)
     setError('')
     try {
-      const res = await fetch(`${API_BASE}/api/music-links/${slotIndex}`, {
+      const res = await apiFetch(`/api/music-links/${slotIndex}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, provider: 'spotify', url }),
@@ -70,7 +70,7 @@ function MusicLinkSlot({ slotIndex, slot, userId, removeMode, isOffline, onSaved
 
   async function handleClear() {
     try {
-      await fetch(`${API_BASE}/api/music-links/${slotIndex}?user_id=${userId}`, { method: 'DELETE' })
+      await apiFetch(`/api/music-links/${slotIndex}?user_id=${userId}`, { method: 'DELETE' })
     } catch {
       // Best-effort — if this fails the slot just reappears on next load.
     }
@@ -200,7 +200,7 @@ function MusicProviderPanel({ userId, provider, panelRef, anchorRef, boundsRef, 
 
   useEffect(() => {
     if (!userId) return
-    fetch(`${API_BASE}/api/music-links?user_id=${userId}`)
+    apiFetch(`/api/music-links?user_id=${userId}`)
       .then((r) => (r.ok ? r.json() : []))
       .then((rows) => {
         const map = {}
@@ -237,7 +237,7 @@ function MusicProviderPanel({ userId, provider, panelRef, anchorRef, boundsRef, 
               // already serves this instead of whatever was frozen at
               // add-time. Only bothers if it actually changed.
               if (oembed.title !== row.title || oembed.thumbnail_url !== row.thumbnail_url) {
-                fetch(`${API_BASE}/api/music-links/${row.slot_index}/metadata`, {
+                apiFetch(`/api/music-links/${row.slot_index}/metadata`, {
                   method: 'PATCH',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ user_id: userId, title: oembed.title, thumbnail_url: oembed.thumbnail_url }),

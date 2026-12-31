@@ -121,6 +121,9 @@ const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN
 fastify.register(require('@fastify/cors'), {
   origin: FRONTEND_ORIGIN,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  // A request with a login makes the browser ask for permission first. It may
+  // remember the answer for a day, instead of asking before every request.
+  maxAge: 24 * 60 * 60,
 })
 
 // After CORS, so that the browser can read a refused request's answer.
@@ -1794,8 +1797,11 @@ fastify.listen({ port: PORT, host: HOST }, (err) => {
   } else {
     logWarn('Tailscale: not connected')
   }
+  if (accounts.IS_GOOGLE_HALF_SET_UP) {
+    logWarn('Google login is off: it needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET')
+  }
   if (accounts.LOGIN_REQUIRED && !accounts.GOOGLE_CLIENT_ID) {
-    logWarn('REQUIRE_LOGIN is on but GOOGLE_CLIENT_ID is missing, so nobody can log in')
+    logWarn('REQUIRE_LOGIN is on but Google login is not set up, so nobody can log in')
   }
   // openai.js quietly falls back to its default for an unusable window, so
   // say so here instead of leaving a typo in .env unnoticed.

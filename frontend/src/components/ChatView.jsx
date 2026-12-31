@@ -4,7 +4,7 @@ import SendIcon from './icons/SendIcon'
 import PencilIcon from './icons/PencilIcon'
 import SwapIcon from './icons/SwapIcon'
 import YouTubeIcon from './icons/YouTubeIcon'
-import { API_BASE } from '../apiBase'
+import { apiFetch } from '../apiFetch'
 
 const PROPOSAL_ICON = {
   stat_change: PencilIcon,
@@ -133,7 +133,7 @@ function ChatView({ exercise, isOffline, onExerciseUpdated }) {
 
   useEffect(() => {
     if (!exercise?.id) return
-    fetch(`${API_BASE}/api/exercises/${exercise.id}/chat`)
+    apiFetch(`/api/exercises/${exercise.id}/chat`)
       .then((res) => (res.ok ? res.json() : []))
       .then((history) => {
         if (history.length > 0) {
@@ -164,7 +164,7 @@ function ChatView({ exercise, isOffline, onExerciseUpdated }) {
     setThinking(true)
 
     const minDelay = new Promise((resolve) => setTimeout(resolve, 600))
-    const request = fetch(`${API_BASE}/api/exercises/${exercise.id}/chat`, {
+    const request = apiFetch(`/api/exercises/${exercise.id}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: trimmed }),
@@ -179,7 +179,7 @@ function ChatView({ exercise, isOffline, onExerciseUpdated }) {
           ])
           // Refresh the cached GET history so it's up to date for offline viewing later —
           // the POST response alone doesn't update the service worker's cached copy of it.
-          fetch(`${API_BASE}/api/exercises/${exercise.id}/chat`).catch(() => {})
+          apiFetch(`/api/exercises/${exercise.id}/chat`).catch(() => {})
         }
       })
       .catch(() => {})
@@ -191,7 +191,7 @@ function ChatView({ exercise, isOffline, onExerciseUpdated }) {
     setConfirmingId(proposal.id)
     setSwapConfirmProposal(null)
 
-    fetch(`${API_BASE}/api/exercises/${exercise.id}/chat/confirm`, {
+    apiFetch(`/api/exercises/${exercise.id}/chat/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: proposal.type, payload: proposal.payload }),
@@ -211,7 +211,7 @@ function ChatView({ exercise, isOffline, onExerciseUpdated }) {
           setMessages((current) => [...current, confirmationMessage])
         }
         if (data.updatedExercise) onExerciseUpdated?.(data.updatedExercise)
-        fetch(`${API_BASE}/api/exercises/${exercise.id}/chat`).catch(() => {})
+        apiFetch(`/api/exercises/${exercise.id}/chat`).catch(() => {})
       })
       .catch(() => {})
       .finally(() => setConfirmingId(null))

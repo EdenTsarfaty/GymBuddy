@@ -16,6 +16,9 @@ function getToken(request) {
   return /^Bearer (\S+)$/i.exec(request.headers.authorization ?? '')?.[1] ?? null
 }
 
+// The code tells the app to show its login screen: other routes use 401 too.
+const LOGIN_NEEDED = { error: 'Please log in', code: 'login_needed' }
+
 // Works out who is sending the request, before anything else is read from it.
 async function checkLogin(request, reply) {
   // Unknown addresses have no route and get their normal 404.
@@ -27,7 +30,7 @@ async function checkLogin(request, reply) {
     request.session = token && accounts.findSession(token)
   }
   if (!request.session && (accounts.LOGIN_REQUIRED || request.headers.authorization)) {
-    return reply.code(401).send({ error: 'Please log in' })
+    return reply.code(401).send(LOGIN_NEEDED)
   }
 }
 
@@ -67,19 +70,19 @@ function requestAuth(fastify, options, done) {
 
   fastify.post('/api/auth/google', async (request, reply) => {
     try {
-      return await accounts.logInWithGoogle(request.body?.credential)
+      return await accounts.logInWithGoogle(request.body?.code)
     } catch (err) {
       if (!(err instanceof accounts.LoginError)) {
         logError('POST /api/auth/google', err)
         return reply.code(500).send({ error: 'Login failed' })
       }
       logWarn(`Login refused: ${err.message}`)
-      return reply.code(err.statusCode).send({ error: err.message })
+      return reply.code(err.statusCode).send({ error: err.message, refused_email: err.refusedEmail })
     }
   })
 
   fastify.get('/api/auth/me', async (request, reply) => {
-    if (!request.session) return reply.code(401).send({ error: 'Please log in' })
+    if (!request.session) return reply.code(401).send(LOGIN_NEEDED)
     return accounts.describeUser(request.session.user_id)
   })
 

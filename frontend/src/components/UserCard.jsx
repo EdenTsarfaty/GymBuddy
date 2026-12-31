@@ -7,6 +7,9 @@ import PersonIcon from './icons/PersonIcon'
 
 const SEX_ICONS = { male: MaleIcon, female: FemaleIcon }
 
+// Google's address ends with the size, 96 pixels by default.
+const enlargePicture = (url) => url.replace(/=s\d+-c$/, '=s192-c')
+
 function formatMonth(dateStr) {
   return new Date(`${dateStr}T00:00:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
 }
@@ -65,7 +68,10 @@ function SwitchUser({ users, onChangeUser, disabled }) {
 
 // `profile` is null when it couldn't be loaded, and `isLoading` is true until
 // it's known either way, so another user's details never show under this name.
-function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, onChangeUser }) {
+// With `onLogOut` the user is logged in, so there's nobody to switch to.
+function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, onChangeUser, googlePicture, onLogOut }) {
+  const [pictureFailed, setPictureFailed] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
   if (!user) return null
 
   const Picture = SEX_ICONS[profile?.sex] || PersonIcon
@@ -76,7 +82,16 @@ function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, o
   return (
     <section className="user-card" aria-label="User">
       <div className="user-card-main">
-        <span className="user-card-picture">{!isLoading && <Picture size={61} />}</span>
+        <span className="user-card-picture">
+          {googlePicture && !pictureFailed ? (
+            <img
+              src={enlargePicture(googlePicture)}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setPictureFailed(true)}
+            />
+          ) : !isLoading && <Picture size={61} />}
+        </span>
         <div className="user-card-details">
           <div className="user-card-name">{user.name}</div>
           {hasTotals && (
@@ -97,7 +112,16 @@ function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, o
       </div>
       <div className="user-card-actions">
         <button type="button" className="user-card-btn" disabled={isOffline} onClick={onEditProfile}>Edit profile</button>
-        {otherUsers.length > 0 && (
+        {onLogOut ? (
+          <button
+            type="button"
+            className="user-card-btn is-outline"
+            disabled={isOffline || loggingOut}
+            onClick={() => { setLoggingOut(true); onLogOut() }}
+          >
+            Log out
+          </button>
+        ) : otherUsers.length > 0 && (
           <SwitchUser users={otherUsers} onChangeUser={onChangeUser} disabled={isOffline} />
         )}
       </div>

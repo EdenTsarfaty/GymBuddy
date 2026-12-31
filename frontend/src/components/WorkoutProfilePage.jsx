@@ -6,7 +6,7 @@ import CloudIcon from './icons/CloudIcon'
 import FemaleIcon from './icons/FemaleIcon'
 import MaleIcon from './icons/MaleIcon'
 import XIcon from './icons/XIcon'
-import { API_BASE } from '../apiBase'
+import { apiFetch } from '../apiFetch'
 
 const GOALS = [
   { id: 'lose_weight',    label: 'I want to lose weight' },
@@ -177,7 +177,7 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, cur
 
   useEffect(() => {
     if (!currentUser) return
-    fetch(`${API_BASE}/api/profile?user_id=${currentUser.id}`)
+    apiFetch(`/api/profile?user_id=${currentUser.id}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) {
@@ -199,7 +199,7 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, cur
     const value = Array.isArray(raw) || TEXT_FIELDS.has(field) ? raw : (raw === '' ? null : Number(raw))
     const updated = { ...profile, [field]: value, user_id: currentUser?.id }
     setProfile(updated)
-    fetch(`${API_BASE}/api/profile`, {
+    apiFetch(`/api/profile`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updated),
@@ -210,7 +210,7 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, cur
     if (isOffline || !notesDirty) return
     const updated = { ...profile, medical_notes: notesDraft, user_id: currentUser?.id }
     try {
-      await fetch(`${API_BASE}/api/profile`, {
+      await apiFetch(`/api/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated),

@@ -4,6 +4,7 @@ import { DndContext, DragOverlay, PointerSensor, closestCenter, useDraggable, us
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { API_BASE } from '../apiBase'
+import { apiFetch } from '../apiFetch'
 import DumbbellIcon from './icons/DumbbellIcon'
 import MachineIcon from './icons/MachineIcon'
 import PlankIcon from './icons/PlankIcon'
@@ -355,7 +356,7 @@ function useSavedExercises(userId, refreshKey) {
   useEffect(() => {
     if (refreshKey == null) return
     let stale = false
-    fetch(`${API_BASE}/api/saved-exercises?user_id=${userId}`)
+    apiFetch(`/api/saved-exercises?user_id=${userId}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Request failed'))))
       .then((rows) => { if (!stale) setSaved(rows) })
       .catch(() => {})
@@ -410,7 +411,7 @@ function PendingAddCard({ onManual, onConfirmed, day, dayExercises, userId }) {
     setSearching(true)
     debounceRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/exercise-name-search?q=${encodeURIComponent(value.trim())}`)
+        const res = await apiFetch(`/api/exercise-name-search?q=${encodeURIComponent(value.trim())}`)
         const data = await res.json()
         setSuggestions(data.results || [])
       } catch {
@@ -457,7 +458,7 @@ function PendingAddCard({ onManual, onConfirmed, day, dayExercises, userId }) {
     setTitleError('')
     setTitleGenerating(!saved)
     try {
-      const res = await fetch(`${API_BASE}/api/exercises/generate-preview`, {
+      const res = await apiFetch(`/api/exercises/generate-preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: trimmed, day, user_id: userId }),
@@ -486,7 +487,7 @@ function PendingAddCard({ onManual, onConfirmed, day, dayExercises, userId }) {
       const resized = await resizeForUpload(file)
       const body = new FormData()
       body.append('file', resized, 'photo.jpg')
-      const res = await fetch(`${API_BASE}/api/exercises/identify-photo`, { method: 'POST', body })
+      const res = await apiFetch(`/api/exercises/identify-photo`, { method: 'POST', body })
       if (!res.ok) throw new Error()
       const data = await res.json()
       setPhotoName(data.name || '')
@@ -535,7 +536,7 @@ function PendingAddCard({ onManual, onConfirmed, day, dayExercises, userId }) {
     setPhotoError('')
     setPhotoStep('generating')
     try {
-      const res = await fetch(`${API_BASE}/api/exercises/generate-preview`, {
+      const res = await apiFetch(`/api/exercises/generate-preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: photoName.trim(), day, user_id: userId }),
@@ -1086,7 +1087,7 @@ function ExerciseEditPanel({
     setYoutubeSearching(true)
     setYoutubeSearchError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/youtube-search?q=${encodeURIComponent(q)}`)
+      const res = await apiFetch(`/api/youtube-search?q=${encodeURIComponent(q)}`)
       if (!res.ok) throw new Error('Search failed')
       const data = await res.json()
       setYoutubeResults(data.results || [])
@@ -1136,7 +1137,7 @@ function ExerciseEditPanel({
       const resized = await resizeForUpload(file)
       const body = new FormData()
       body.append('file', resized, 'photo.jpg')
-      const res = await track(fetch(`${API_BASE}/api/exercises/${item.id}/photo`, { method: 'POST', body }))
+      const res = await track(apiFetch(`/api/exercises/${item.id}/photo`, { method: 'POST', body }))
       if (!res.ok) throw new Error('Upload failed')
       const updated = await res.json()
       onPhotoChange(updated.photo)
@@ -1177,7 +1178,7 @@ function ExerciseEditPanel({
   async function applyPhotoUrl(url) {
     setUploading(true)
     try {
-      const res = await track(fetch(`${API_BASE}/api/exercises/${item.id}/photo`, {
+      const res = await track(apiFetch(`/api/exercises/${item.id}/photo`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
@@ -1203,7 +1204,7 @@ function ExerciseEditPanel({
   async function removePhoto() {
     setUploading(true)
     try {
-      const res = await track(fetch(`${API_BASE}/api/exercises/${item.id}/photo`, { method: 'DELETE' }))
+      const res = await track(apiFetch(`/api/exercises/${item.id}/photo`, { method: 'DELETE' }))
       if (!res.ok) throw new Error('Remove failed')
       onPhotoChange(null)
     } catch {
@@ -1219,7 +1220,7 @@ function ExerciseEditPanel({
     setSearching(true)
     setSearchError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/image-search?q=${encodeURIComponent(q)}`)
+      const res = await apiFetch(`/api/image-search?q=${encodeURIComponent(q)}`)
       if (res.status === 503) {
         setSearchError("Image search isn't set up yet.")
         setSearchResults([])
@@ -2013,7 +2014,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // batch this endpoint originally served. Throws on failure so callers can
   // roll back their optimistic local update.
   async function persistPlan(payload) {
-    const res = await track(fetch(`${API_BASE}/api/exercises/plan`, {
+    const res = await track(apiFetch(`/api/exercises/plan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, ...payload }),
@@ -2042,7 +2043,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
         return next
       })
       await track(Promise.all(items.map((item) =>
-        fetch(`${API_BASE}/api/exercises/${item.id}/restore`, { method: 'POST' }),
+        apiFetch(`/api/exercises/${item.id}/restore`, { method: 'POST' }),
       )))
     } else {
       const ids = new Set(items.map((it) => it.id))
@@ -2098,7 +2099,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // "before" and "after" as many times as the user likes within the grace
   // period.
   async function applyPhotoRevert(id, day, key, photo) {
-    const res = await track(fetch(`${API_BASE}/api/exercises/${id}/photo/revert`, {
+    const res = await track(apiFetch(`/api/exercises/${id}/photo/revert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ photo }),
@@ -2118,7 +2119,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // applyDayTitle directly, since the new value might legitimately be ''.
   async function setDayTitle(day, title) {
     if (!title) {
-      const res = await track(fetch(`${API_BASE}/api/day-plans/${day}?user_id=${userId}`, { method: 'DELETE' }))
+      const res = await track(apiFetch(`/api/day-plans/${day}?user_id=${userId}`, { method: 'DELETE' }))
       if (!res.ok) throw new Error('Clear failed')
       onDayTitleSaved?.(day, '')
       return
@@ -2127,7 +2128,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   }
 
   async function applyDayTitle(day, title) {
-    const res = await track(fetch(`${API_BASE}/api/day-plans/${day}`, {
+    const res = await track(apiFetch(`/api/day-plans/${day}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, title }),
@@ -2140,7 +2141,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // the endpoint's own comment) — mirror that here so the header's title
   // line updates without waiting on a refetch, same as applyDayTitle does.
   async function persistCardioType(day, cardioType) {
-    const res = await track(fetch(`${API_BASE}/api/day-plans/${day}/cardio`, {
+    const res = await track(apiFetch(`/api/day-plans/${day}/cardio`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, cardio_type: cardioType }),
@@ -2152,7 +2153,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   }
 
   async function persistDuration(day, minutes) {
-    const res = await track(fetch(`${API_BASE}/api/day-plans/${day}/duration`, {
+    const res = await track(apiFetch(`/api/day-plans/${day}/duration`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: userId, planned_duration: minutes }),
@@ -2184,7 +2185,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // same DELETE the day-title "clear" flow already uses.
   async function removeCardioDay(day) {
     try {
-      const res = await track(fetch(`${API_BASE}/api/day-plans/${day}?user_id=${userId}`, { method: 'DELETE' }))
+      const res = await track(apiFetch(`/api/day-plans/${day}?user_id=${userId}`, { method: 'DELETE' }))
       if (!res.ok) throw new Error('Remove failed')
       onDayTitleSaved?.(day, '')
       onDayCardioSaved?.(day, null)
@@ -2223,7 +2224,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       }
       const dayTitle = title || previousTitle || day
 
-      const namesRes = await track(fetch(`${API_BASE}/api/plan/day/exercises`, {
+      const namesRes = await track(apiFetch(`/api/plan/day/exercises`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, day, include_current: includeCurrent, comments }),
@@ -2241,7 +2242,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       const createdRows = []
       await Promise.all(
         names.map(async (name, position) => {
-          const res = await track(fetch(`${API_BASE}/api/exercises/generate`, {
+          const res = await track(apiFetch(`/api/exercises/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title: name, day, user_id: userId, sort_order: position }),
@@ -2550,7 +2551,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
         try {
           const body = new FormData()
           body.append('file', photoFile)
-          const res = await track(fetch(`${API_BASE}/api/exercises/${created.id}/photo`, { method: 'POST', body }))
+          const res = await track(apiFetch(`/api/exercises/${created.id}/photo`, { method: 'POST', body }))
           if (res.ok) {
             const updated = await res.json()
             setDraft((current) => updateSharedInDraft(current, created, { photo: updated.photo }))
@@ -2654,7 +2655,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     const { day, item } = editingEntry
     setExerciseGenerating(true)
     try {
-      const res = await track(fetch(`${API_BASE}/api/exercises/generate-preview`, {
+      const res = await track(apiFetch(`/api/exercises/generate-preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: item.name, day, user_id: userId, regenerate: { include_current: includeCurrent, comments } }),
@@ -3024,7 +3025,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     setImportSubmitting(true)
     setImportFileError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/exercises/plan/import?user_id=${userId}`, {
+      const res = await apiFetch(`/api/exercises/plan/import?user_id=${userId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(importParsed),
@@ -3046,7 +3047,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
     setExportingPlan(true)
     setExportError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/exercises/plan/export?user_id=${userId}`)
+      const res = await apiFetch(`/api/exercises/plan/export?user_id=${userId}`)
       if (!res.ok) throw new Error('Export failed')
       const data = await res.json()
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })

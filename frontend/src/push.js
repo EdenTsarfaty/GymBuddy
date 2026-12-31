@@ -1,4 +1,4 @@
-import { API_BASE } from './apiBase'
+import { apiFetch } from './apiFetch'
 
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
@@ -12,7 +12,7 @@ function isPushSupported() {
 }
 
 function post(path, body) {
-  return fetch(`${API_BASE}/api/push/${path}`, {
+  return apiFetch(`/api/push/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -29,7 +29,7 @@ export async function subscribeToPush(userId) {
     const permission = await Notification.requestPermission()
     if (permission !== 'granted') return false
 
-    const { publicKey } = await fetch(`${API_BASE}/api/push/vapid-public-key`).then((r) => r.json())
+    const { publicKey } = await apiFetch(`/api/push/vapid-public-key`).then((r) => r.json())
     if (!publicKey) return false
 
     const registration = await navigator.serviceWorker.ready
@@ -70,6 +70,15 @@ export async function getPushStatus(userId) {
   } catch {
     return 'unknown'
   }
+}
+
+// Stops this user's notifications on this device, for logging out.
+export async function removePushRegistration(userId) {
+  if (!isPushSupported()) return
+  try {
+    const subscription = await getSubscription()
+    if (subscription) await post('unsubscribe', { user_id: userId, endpoint: subscription.endpoint })
+  } catch {}
 }
 
 // Sends a notification to this device only. Resolves to whether it was sent.
