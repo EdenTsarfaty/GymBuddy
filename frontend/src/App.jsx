@@ -33,8 +33,8 @@ import ResetIcon from './components/icons/ResetIcon'
 import { cardioIconFor } from './components/icons/cardioIcons'
 import HomeBanner from './components/HomeBanner'
 import LogSessionSheet from './components/LogSessionSheet'
-import { API_BASE } from './apiBase'
-import { apiFetch } from './apiFetch'
+import { apiFetch, isSavedCopy } from './apiFetch'
+import { checkServer, setServerReachable } from './serverStatus'
 import { CURRENT_USER_STORAGE_KEY } from './login'
 import { THEME_MODE_STORAGE_KEY, getInitialThemeMode, resolveTheme } from './theme'
 import { meowifyDocument } from './meowify'
@@ -388,6 +388,9 @@ function App({ login, onLogOut }) {
   const currentUserId = currentUser?.id
   const [allExercises, setAllExercises] = useState([])
   const [completedExerciseIds, setCompletedExerciseIds] = useState(() => new Set())
+  // exercise id -> { completed, date, savedAt }, for what was checked off or
+  // unchecked here. savedAt is when the server confirmed it, null until then.
+  const completionChangesRef = useRef(new Map())
   const [cascadeToken, setCascadeToken] = useState(0)
   // Remembers just the last completion (whichever exercise ids the last cascade
   // press or finishing swipe actually flipped) so the undo button can target
@@ -424,11 +427,15 @@ function App({ login, onLogOut }) {
   function recordExerciseCompletion(id, completed) {
     if (!currentUser) return
     const endpoint = completed ? 'exercise-complete' : 'exercise-uncomplete'
+    const change = { completed, date: toISODate(new Date()), savedAt: null }
+    completionChangesRef.current.set(id, change)
     apiFetch(`/api/workout-log/${endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUser.id, exercise_id: id }),
-    }).catch(() => {})
+    })
+      .then((res) => { if (res.ok) change.savedAt = Date.now() })
+      .catch(() => {})
   }
 
   function toggleCompleted(id) {
@@ -503,6 +510,19 @@ function App({ login, onLogOut }) {
   // day -> planned minutes; absent = none set (see day_plans.planned_duration).
   const [dayPlannedDurations, setDayPlannedDurations] = useState(new Map())
   const [exercisesRefreshKey, setExercisesRefreshKey] = useState(0)
+  // Whether the plan, the workout log and today's completed exercises on screen
+  // are saved copies, loaded while the server was unreachable. They're then
+  // loaded again as soon as the server is back.
+  const isPlanSavedCopyRef = useRef(false)
+  const isLogSavedCopyRef = useRef(false)
+  const isTodaySavedCopyRef = useRef(false)
+  const [todayRefreshKey, setTodayRefreshKey] = useState(0)
+  // The same for the last two, but for the completion effect to wait for.
+  const [isLogSavedCopy, setIsLogSavedCopy] = useState(false)
+  const [isTodaySavedCopy, setIsTodaySavedCopy] = useState(false)
+  // When the cardio pill was last changed here, and when a saved log was loaded.
+  const cardioChangedAtRef = useRef(0)
+  const logSavedCopyAtRef = useRef(0)
   const [workoutLog, setWorkoutLog] = useState([])
   const [userSex, setUserSex] = useState(null)
   const [workoutLogRefreshKey, setWorkoutLogRefreshKey] = useState(0)
@@ -698,52 +718,45 @@ function App({ login, onLogOut }) {
     calendarMonth.getMonth() === earliestCalendarMonth.getMonth()
 
   useEffect(() => {
-    let cancelled = false
-    let retryTimeout = null
+    let currentCheck = null
     let nextCheckTimeout = null
-    let checking = false
+    let isFirstCheck = true
 
-    function pingOnce() {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 3000)
-      return fetch(`${API_BASE}/api/health`, { signal: controller.signal, cache: 'no-store' })
-        .then((res) => res.ok)
-        .catch(() => false)
-        .finally(() => clearTimeout(timeout))
-    }
-
-    // Android throttles/suspends background tabs — the first ping right after
-    // resuming from multitasking often races the network stack waking back up
-    // and times out even though the server is fine. Rather than flip the
-    // offline banner on a single failed ping, retry a few times quickly before
-    // believing it.
     async function checkHealth() {
-      if (checking) return
-      checking = true
-      if (retryTimeout) { clearTimeout(retryTimeout); retryTimeout = null }
-      if (nextCheckTimeout) { clearTimeout(nextCheckTimeout); nextCheckTimeout = null }
+      // A check that's still running starts over: if the phone was asleep or
+      // switching networks, its time may have run out without a fair chance.
+      currentCheck?.abort()
+      clearTimeout(nextCheckTimeout)
+      const check = new AbortController()
+      currentCheck = check
 
-      let ok = await pingOnce()
-      if (!cancelled && !ok) {
-        for (let attempt = 0; attempt < 3 && !ok; attempt++) {
-          await new Promise((resolve) => { retryTimeout = setTimeout(resolve, 1200) })
-          if (cancelled) break
-          ok = await pingOnce()
-        }
-      }
+      const ok = await checkServer({
+        signal: check.signal,
+        // Right after opening the app there's nothing on screen yet, so saved
+        // copies are used before knowing whether the server is really gone.
+        onSlow: () => { if (isFirstCheck) setServerReachable(false) },
+      })
+      if (check.signal.aborted) return
 
-      if (!cancelled) {
-        setIsOffline(!ok)
-        if (ok && pendingEditsRef.current.size > 0) flushPendingEdits()
-        if (ok) flushPendingCardio()
+      isFirstCheck = false
+      setServerReachable(ok)
+      setIsOffline(!ok)
+      if (ok) {
+        if (pendingEditsRef.current.size > 0) flushPendingEdits()
+        flushPendingCardio()
+        reloadSavedCopies()
       }
-      checking = false
 
       // Poll faster while offline so recovery is noticed sooner, back to the
       // normal cadence once healthy again.
-      if (!cancelled) {
-        nextCheckTimeout = setTimeout(checkHealth, ok ? 15000 : 5000)
-      }
+      nextCheckTimeout = setTimeout(checkHealth, ok ? 15000 : 3000)
+    }
+
+    // Replaces what was loaded while the server was unreachable.
+    function reloadSavedCopies() {
+      if (isPlanSavedCopyRef.current) setExercisesRefreshKey((k) => k + 1)
+      if (isLogSavedCopyRef.current) setWorkoutLogRefreshKey((k) => k + 1)
+      if (isTodaySavedCopyRef.current) setTodayRefreshKey((k) => k + 1)
     }
 
     checkHealth()
@@ -754,12 +767,17 @@ function App({ login, onLogOut }) {
       if (document.visibilityState === 'visible') checkHealth()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
+    // The browser noticing a lost or new connection is a good moment too.
+    window.addEventListener('offline', checkHealth)
+    window.addEventListener('online', checkHealth)
 
     return () => {
-      cancelled = true
-      if (retryTimeout) clearTimeout(retryTimeout)
-      if (nextCheckTimeout) clearTimeout(nextCheckTimeout)
+      currentCheck?.abort()
+      clearTimeout(nextCheckTimeout)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('offline', checkHealth)
+      window.removeEventListener('online', checkHealth)
+      setServerReachable(true)
     }
   }, [])
 
@@ -814,9 +832,15 @@ function App({ login, onLogOut }) {
 
   useEffect(() => {
     if (!currentUser) return
-    setLoading(true)
-    setError(null)
-    setServerDown(false)
+    // Replacing a saved copy happens quietly, with the copy still on screen.
+    const isQuiet = isPlanSavedCopyRef.current
+    isPlanSavedCopyRef.current = false
+    let usedSavedCopy = false
+    if (!isQuiet) {
+      setLoading(true)
+      setError(null)
+      setServerDown(false)
+    }
 
     const controller = new AbortController()
     // Longer than the service worker's own 4s networkTimeoutSeconds, so it
@@ -826,11 +850,13 @@ function App({ login, onLogOut }) {
     Promise.all([
       apiFetch(`/api/exercises?user_id=${currentUser.id}`, { signal: controller.signal }).then((res) => {
         if (!res.ok) throw new Error('Failed to load exercises')
+        usedSavedCopy = isSavedCopy(res)
         return res.json()
       }),
       apiFetch(`/api/day-plans?user_id=${currentUser.id}`, { signal: controller.signal }).then((r) => r.ok ? r.json() : []),
     ])
       .then(([exercisesData, plans]) => {
+        isPlanSavedCopyRef.current = usedSavedCopy
         // Reapply any still-unsent edits on top of the fetched data — if we're
         // offline, this response may be a stale cached one predating the edit.
         let merged = exercisesData
@@ -852,7 +878,9 @@ function App({ login, onLogOut }) {
         setDaysWithWorkouts(new Set([...merged.map((e) => e.day), ...cardioMap.keys()]))
       })
       .catch((err) => {
-        if (err.name === 'AbortError' || err.name === 'TypeError') {
+        if (isQuiet) {
+          isPlanSavedCopyRef.current = true
+        } else if (err.name === 'AbortError' || err.name === 'TypeError') {
           setServerDown(true)
         } else {
           setError(err.message)
@@ -860,7 +888,7 @@ function App({ login, onLogOut }) {
       })
       .finally(() => {
         clearTimeout(timeout)
-        setLoading(false)
+        if (!isQuiet) setLoading(false)
       })
   }, [currentUser, exercisesRefreshKey])
 
@@ -868,8 +896,22 @@ function App({ login, onLogOut }) {
     if (!currentUser) return
     const controller = new AbortController()
     apiFetch(`/api/workout-log/history?user_id=${currentUser.id}`, { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : []))
-      .then(setWorkoutLog)
+      .then(async (res) => {
+        const rows = res.ok ? await res.json() : []
+        if (controller.signal.aborted) return
+        const isSaved = isSavedCopy(res)
+        // The cardio pill is only read from the log once, so a fresh log has to
+        // ask for it again, unless the pill was changed here in the meantime.
+        if (isLogSavedCopyRef.current && !isSaved && cardioChangedAtRef.current < logSavedCopyAtRef.current) {
+          setCardioActivityCompleted(false)
+          setCardioSession(null)
+          cardioSeedKeyRef.current = null
+        }
+        if (isSaved && !isLogSavedCopyRef.current) logSavedCopyAtRef.current = Date.now()
+        isLogSavedCopyRef.current = isSaved
+        setIsLogSavedCopy(isSaved)
+        setWorkoutLog(rows)
+      })
       .catch(() => {})
     return () => controller.abort()
   }, [currentUser, workoutLogRefreshKey])
@@ -883,15 +925,30 @@ function App({ login, onLogOut }) {
     if (!currentUser) return
     const controller = new AbortController()
     const todayISO = toISODate(new Date())
+    const requestedAt = Date.now()
     apiFetch(`/api/workout-log/day?user_id=${currentUser.id}&date=${todayISO}`, { signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((rows) => {
-        const ids = rows.filter((row) => row.completed && row.exercise_id != null).map((row) => row.exercise_id)
-        setCompletedExerciseIds(new Set(ids))
+      .then(async (res) => {
+        // Keeps what's on screen when only replacing a saved copy.
+        if (!res.ok && isTodaySavedCopyRef.current) return
+        const rows = res.ok ? await res.json() : []
+        if (controller.signal.aborted) return
+        const isSaved = isSavedCopy(res)
+        const ids = new Set(rows.filter((row) => row.completed && row.exercise_id != null).map((row) => row.exercise_id))
+        // Anything changed here that this answer doesn't include yet wins,
+        // such as an exercise checked off while offline.
+        for (const [id, change] of completionChangesRef.current) {
+          const isIncluded = !isSaved && change.savedAt !== null && change.savedAt <= requestedAt
+          if (change.date !== todayISO || isIncluded) continue
+          if (change.completed) ids.add(id)
+          else ids.delete(id)
+        }
+        isTodaySavedCopyRef.current = isSaved
+        setIsTodaySavedCopy(isSaved)
+        setCompletedExerciseIds(ids)
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [currentUser])
+  }, [currentUser, todayRefreshKey])
 
   // Only used to pick the muscle-diagram model (male/female) on a workout
   // card — not worth lifting the rest of the profile up here too, since
@@ -1020,6 +1077,7 @@ function App({ login, onLogOut }) {
   // session to replace it. Un-doing (done: false) always clears the session.
   function persistCardioDone(done, session) {
     if (!currentUser || historyDate || selectedDay !== today) return
+    cardioChangedAtRef.current = Date.now()
     if (!done) {
       setCardioSession(null)
       if (workoutTimer.status !== 'idle') workoutTimer.reset()
@@ -1081,6 +1139,9 @@ function App({ login, onLogOut }) {
       ? cardioActivityCompleted && stretchesDone
       : exercises.length > 0 && stretchesDone
     if (!isDone) return
+    // A saved copy may still say "all done" for a workout that was undone since.
+    // This runs again once the real answer has replaced it.
+    if (isTodaySavedCopy || isLogSavedCopy) return
 
     const todayISO = toISODate(new Date())
     // Completing a surfaced catch-up workout resolves *its* original scheduled
@@ -1121,7 +1182,7 @@ function App({ login, onLogOut }) {
     // Deliberately excludes `streak` — it's only read to snapshot the
     // pre-completion value at the moment this fires, not to react to.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completedExerciseIds, exercises, selectedDay, currentUser, isShowingCatchUp, pendingCatchUp, historyDate, cardioActivityCompleted, effectiveDayCardioType])
+  }, [completedExerciseIds, exercises, selectedDay, currentUser, isShowingCatchUp, pendingCatchUp, historyDate, cardioActivityCompleted, effectiveDayCardioType, isTodaySavedCopy, isLogSavedCopy])
 
   // The part of taking back a day's completion that doesn't depend on which
   // control did it: the server's streak result, the in-memory batch, and the

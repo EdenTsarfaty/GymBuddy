@@ -6,7 +6,8 @@ import CloudIcon from './icons/CloudIcon'
 import FemaleIcon from './icons/FemaleIcon'
 import MaleIcon from './icons/MaleIcon'
 import XIcon from './icons/XIcon'
-import { apiFetch } from '../apiFetch'
+import { apiFetch, isSavedCopy } from '../apiFetch'
+import { onServerReachable } from '../serverStatus'
 
 const GOALS = [
   { id: 'lose_weight',    label: 'I want to lose weight' },
@@ -151,7 +152,11 @@ function BioRow({ label, value, onSave, placeholder, disabled }) {
 // this page) — PUT /api/profile is a full replace, so any field missing
 // from the body (reminders, streak freeze) would get silently wiped if this
 // page only tracked age/height/weight/goals/beginner_mode.
-function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, currentUser }) {
+function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline: isServerOffline, currentUser }) {
+  // An older copy of the profile can't be edited either: saving it would undo
+  // newer changes made on another device.
+  const [isProfileSavedCopy, setIsProfileSavedCopy] = useState(false)
+  const isOffline = isServerOffline || isProfileSavedCopy
   const [profile, setProfile] = useState({
     age: null, height: null, weight: null, sex: null, medical_notes: '', goals: [],
     workout_reminder: 0, workout_reminder_time: '08:00',
@@ -177,16 +182,34 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline, cur
 
   useEffect(() => {
     if (!currentUser) return
-    apiFetch(`/api/profile?user_id=${currentUser.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) {
-          setProfile({ ...data, goals: data.goals || [] })
-          setNotesDraft(data.medical_notes || '')
-          onChangeBeginnerMode(!!data.beginner_mode)
-        }
-      })
-      .catch(() => {})
+    let ignore = false
+    let stopWaiting = null
+    // Set to the saved copy's notes, to tell whether they've been edited since.
+    let savedNotes = null
+    async function load(isReload) {
+      let isSaved = false
+      const data = await apiFetch(`/api/profile?user_id=${currentUser.id}`)
+        .then((r) => {
+          isSaved = isSavedCopy(r)
+          return r.ok ? r.json() : null
+        })
+        .catch(() => null)
+      if (ignore) return
+      if (isSaved || (isReload && !data)) stopWaiting = onServerReachable(() => load(true))
+      if (!data) return
+      const notes = data.medical_notes || ''
+      const replacedNotes = savedNotes
+      savedNotes = notes
+      setIsProfileSavedCopy(isSaved)
+      setProfile({ ...data, goals: data.goals || [] })
+      setNotesDraft((draft) => (isReload && draft !== replacedNotes ? draft : notes))
+      onChangeBeginnerMode(!!data.beginner_mode)
+    }
+    load(false)
+    return () => {
+      ignore = true
+      stopWaiting?.()
+    }
     // Only a user switch should load the profile again, not a new callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])

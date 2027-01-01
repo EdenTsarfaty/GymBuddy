@@ -9,7 +9,8 @@ import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
 import UserCard from './UserCard'
-import { apiFetch } from '../apiFetch'
+import { apiFetch, isSavedCopy } from '../apiFetch'
+import { onServerReachable } from '../serverStatus'
 import { describeDevice, getPushStatus, sendTestPush, subscribeToPush } from '../push'
 
 const THEME_MODES = ['light', 'dark', 'system']
@@ -587,6 +588,10 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
   })
   // Whose profile has been loaded, and the profile itself (null if it failed).
   const [loaded, setLoaded] = useState({ userId: null, profile: null })
+  // Saving sends the whole profile, so an older copy can't be edited: that would
+  // undo newer changes made on another device.
+  const [isProfileSavedCopy, setIsProfileSavedCopy] = useState(false)
+  const isProfileLocked = isOffline || isProfileSavedCopy
   const [remindersOpen, setRemindersOpen] = useState(false)
   const [streakFreezeOpen, setStreakFreezeOpen] = useState(false)
   const [streakFreezeFlashing, setStreakFreezeFlashing] = useState(false)
@@ -601,18 +606,30 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
   useEffect(() => {
     if (!currentUser) return
     let ignore = false
-    apiFetch(`/api/profile?user_id=${currentUser.id}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null)
-      .then((data) => {
-        if (ignore) return
-        setLoaded({ userId: currentUser.id, profile: data })
-        if (data) {
-          setProfile({ ...data, goals: data.goals || [] })
-          onChangeBeginnerMode(!!data.beginner_mode)
-        }
-      })
-    return () => { ignore = true }
+    let stopWaiting = null
+    async function load(isReload) {
+      let isSaved = false
+      const data = await apiFetch(`/api/profile?user_id=${currentUser.id}`)
+        .then((r) => {
+          isSaved = isSavedCopy(r)
+          return r.ok ? r.json() : null
+        })
+        .catch(() => null)
+      if (ignore) return
+      if (isSaved || (isReload && !data)) stopWaiting = onServerReachable(() => load(true))
+      if (isReload && !data) return
+      setIsProfileSavedCopy(isSaved)
+      setLoaded({ userId: currentUser.id, profile: data })
+      if (data) {
+        setProfile({ ...data, goals: data.goals || [] })
+        onChangeBeginnerMode(!!data.beginner_mode)
+      }
+    }
+    load(false)
+    return () => {
+      ignore = true
+      stopWaiting?.()
+    }
     // Only a user switch should load the profile again, not a new callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser])
@@ -706,8 +723,8 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
       <div className="settings-separator" />
 
       <div className="settings-row">
-        <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Reminders</span>
-        <button className="bio-edit-btn" disabled={isOffline} onClick={() => setRemindersOpen(true)}>Edit</button>
+        <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Reminders</span>
+        <button className="bio-edit-btn" disabled={isProfileLocked} onClick={() => setRemindersOpen(true)}>Edit</button>
       </div>
 
       {remindersOpen && (
@@ -722,14 +739,14 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
       <div className="settings-separator" />
 
       <div className={`settings-row ${streakFreezeFlashing ? 'is-flashing' : ''}`}>
-        <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Streak Freeze</span>
+        <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Streak Freeze</span>
         <div className="bio-row-right">
           {profile.streak_freeze_until && (
             <span className="streak-freeze-active-until">active until {formatFreezeDate(profile.streak_freeze_until)}</span>
           )}
           <button
             className="bio-edit-btn streak-freeze-btn"
-            disabled={isOffline}
+            disabled={isProfileLocked}
             onClick={() => (profile.streak_freeze_until ? saveStreakFreeze(null) : setStreakFreezeOpen(true))}
           >
             {profile.streak_freeze_until ? 'Deactivate' : 'Activate'}
