@@ -636,8 +636,8 @@ function App({ login, onLogOut }) {
   const catchUpWeekday = pendingCatchUp ? weekdayNameFromISO(pendingCatchUp.scheduled_date) : null
   const isShowingCatchUp = !historyDate && selectedDay === today && !!catchUpWeekday
   const effectiveDay = isShowingCatchUp ? catchUpWeekday : selectedDay
-  const catchUpTooltipText = catchUpWeekday
-    ? `Catching up: ${catchUpWeekday}${dayTitles.get(catchUpWeekday) ? ` — ${dayTitles.get(catchUpWeekday)}` : ''}`
+  const catchUpLabel = catchUpWeekday
+    ? `${catchUpWeekday}${dayTitles.get(catchUpWeekday) ? ` — ${dayTitles.get(catchUpWeekday)}` : ''}`
     : ''
 
   // Week view now defaults to the plan for every day, including ones already
@@ -1855,14 +1855,12 @@ function App({ login, onLogOut }) {
               aria-haspopup="menu"
               aria-expanded={planMenuOpen}
             >
-              <span className="today-main">
-                {selectedDay}
-                {isShowingCatchUp && (
-                  <span className="catchup-dot" title={catchUpTooltipText} aria-label={catchUpTooltipText} />
-                )}
-              </span>
+              <span className="today-main">{selectedDay}</span>
               {isShowingCatchUp ? (
-                <span className="today-subtitle catchup-mobile-label">{catchUpTooltipText}</span>
+                <>
+                  <span className="today-subtitle is-catchup">Catching up:</span>
+                  <span className="today-subtitle is-catchup">{catchUpLabel}</span>
+                </>
               ) : historyDate ? (
                 <span className="today-subtitle">{formatHistoryDate(historyDate)}</span>
               ) : dayTitles.get(selectedDay) && (

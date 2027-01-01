@@ -53,22 +53,33 @@
 
 /* Homescreen has no logo: the day and its title take the left edge. */
 .page-header.is-home {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
 }
 
 .page-header.is-home .plan-picker {
   grid-column: 1;
   justify-self: start;
+  max-width: 100%;
 }
 
 .page-header.is-home .header-actions {
   grid-column: 2;
 }
 
-.page-header.is-home .today,
-.page-header.is-home .catchup-mobile-label {
+.page-header.is-home .today {
   align-items: flex-start;
+  min-width: 0;
   text-align: left;
+}
+
+/* Never wraps: the header's height is fixed, so more lines would end up under
+   the first card. */
+.page-header.is-home .today-subtitle {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Menus hang from the picker's left edge, as centring them on a left-aligned
@@ -1054,28 +1065,11 @@
   color: var(--fg-muted);
 }
 
-.catchup-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #da9734;
-  cursor: pointer;
-}
-
-.catchup-mobile-label {
-  display: none;
-}
-
-@media (pointer: coarse) {
-  .catchup-mobile-label {
-    display: block;
-    max-width: 160px;
-    white-space: normal;
-    text-align: center;
-    color: #da9734;
-    font-weight: 700;
-  }
+/* Two of these stack under the day, so they sit closer than normal text. */
+.today-subtitle.is-catchup {
+  line-height: 16px;
+  color: #da9734;
+  font-weight: 700;
 }
 
 @keyframes plan-menu-in {
