@@ -2,14 +2,25 @@ import { useEffect, useRef, useState } from 'react'
 import { askGoogleForCode, loadGoogleScript } from '../googleLogin'
 import GoogleIcon from './icons/GoogleIcon'
 import Logo from './Logo'
-import { makeIconRows } from './loginIconRows'
+import { makeRowsAbove, makeRowsBelow } from './loginIconRows'
 import './LoginScreen.css'
 
-// Must match the 800px in LoginScreen.css, as must the pivot's formula.
-function getSlantHeight() {
+// How much of the screen is above and below the slant's edge, measured straight
+// away from it. Must match LoginScreen.css: the 800px and the pivot's formulas.
+function getSlantHeights() {
   const { innerWidth: width, innerHeight: height } = window
-  const pivot = width < 800 ? height * 0.583 : height / 2 - 162 + (width - 359) * 0.5774
-  return pivot * 0.87
+  const pivot = width < 800
+    ? Math.min(height * 0.583, height - 300)
+    : Math.min(height * 0.87, Math.max(24, height / 2 - 162) + (width - 359) * 0.5774)
+  return { above: pivot * 0.87, below: width * 0.5 + (height - pivot) * 0.87 }
+}
+
+function IconRows({ rows, isBelow }) {
+  return (
+    <div className={`login-rows ${isBelow ? 'is-below' : ''}`}>
+      {rows.map((style, i) => <i key={i} style={style} />)}
+    </div>
+  )
 }
 
 function GoogleButton({ clientId, onCode, onLoadError, onError }) {
@@ -51,14 +62,17 @@ function Message({ title, children }) {
 }
 
 // `status` is 'ready', 'busy', 'greeting', 'refused', 'failed' or 'unreachable'.
-// While `isLeaving`, the slant swings away and shows what's behind.
+// While `isLeaving`, the slant turns until it fills the screen, then fades out.
 function LoginScreen({ status, isLeaving, clientId, refusedEmail, greeting, onCode, onFailed, onUnreachable, onRetry }) {
-  const [rows] = useState(() => makeIconRows(getSlantHeight()))
+  const [rows] = useState(() => {
+    const { above, below } = getSlantHeights()
+    return { above: makeRowsAbove(above), below: makeRowsBelow(below) }
+  })
   const iconRows = (
     <div className="login-slant-still">
-      <div className="login-rows">
-        {rows.map((style, i) => <i key={i} style={style} />)}
-      </div>
+      <IconRows rows={rows.above} />
+      {/* Only seen on the way out, so not kept moving until it's near. */}
+      {status === 'greeting' && <IconRows rows={rows.below} isBelow />}
     </div>
   )
 

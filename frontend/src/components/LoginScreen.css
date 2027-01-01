@@ -2,8 +2,11 @@
   /* Where the slant's edge meets the right side of the screen. The login part
      is placed from it, so the two never overlap. */
   --pivot: min(58.3dvh, 100dvh - 300px);
+  /* How far the slant reaches from the pivot: along its edge to both sides, and
+     away from it. Enough to cover the screen at every angle it turns through. */
   --slant-width: calc(87vw + var(--pivot) * 0.5 + 100px);
-  --slant-height: calc(var(--pivot) * 0.87 + 100px);
+  --slant-back: calc(var(--pivot) + 50px);
+  --slant-height: calc(max(100vw, var(--pivot)) + min(100vw, var(--pivot)) * 0.42 + 50px);
 
   position: fixed;
   inset: 0;
@@ -21,17 +24,17 @@
   transform: scaleX(-1);
 }
 
-/* A big rectangle that turns around its bottom left corner, the pivot. */
+/* A big rectangle that turns around the pivot, a point on its bottom side. */
 .login-slant {
   position: absolute;
-  left: 0;
+  left: calc(var(--slant-back) * -1);
   top: calc(var(--pivot) - var(--slant-height));
-  width: var(--slant-width);
+  width: calc(var(--slant-back) + var(--slant-width));
   height: var(--slant-height);
   overflow: hidden;
   background: var(--accent);
   transform: rotate(-30deg);
-  transform-origin: 0 100%;
+  transform-origin: var(--slant-back) 100%;
   will-change: transform;
 }
 
@@ -39,18 +42,18 @@
    and only the edge moves over them. */
 .login-slant-still {
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 var(--slant-back);
   transform-origin: 0 100%;
   will-change: transform;
 }
 
-/* Motion blur: a second copy that shows only a narrow, fading wedge behind the
-   moving edge. It's kept hidden from the start so its icons move in step. */
+/* Motion blur: a second copy that shows only a narrow, fading wedge ahead of
+   the moving edge. It's kept hidden from the start so its icons move in step. */
 .login-slant-trail {
-  --wedge: conic-gradient(from 90deg at 0 var(--slant-height), #000 0deg, transparent 4deg 358deg, #000 359deg);
+  --wedge: conic-gradient(from 90deg at var(--slant-back) var(--slant-height), #000 0deg, transparent 4deg 358deg, #000 359deg);
 
   height: calc(var(--slant-height) + 200px);
-  transform-origin: 0 var(--slant-height);
+  transform-origin: var(--slant-back) var(--slant-height);
   visibility: hidden;
   opacity: 0;
   -webkit-mask: var(--wedge);
@@ -69,6 +72,16 @@
   flex-direction: column;
   gap: 18px;
   width: 100%;
+}
+
+/* The rows go on below the edge, one gap further down. */
+.login-rows.is-below {
+  --overhang: calc((100dvh - var(--pivot)) * 0.5 + 50px);
+
+  left: calc(var(--overhang) * -1);
+  top: calc(100% - 2px);
+  bottom: auto;
+  width: calc(100% + var(--overhang));
 }
 
 .login-rows i {
@@ -272,8 +285,9 @@
 @media (min-width: 800px) {
   .login-screen {
     --group-top: max(24px, 50dvh - 162px);
-    /* The edge passes just above the logo's right corner. */
-    --pivot: calc(var(--group-top) + (100vw - 359px) * 0.5774);
+    /* Above the corner, so that more of the turn is seen. On narrow windows it
+       moves up further, to keep the edge above the logo's right corner. */
+    --pivot: min(87dvh, var(--group-top) + (100vw - 359px) * 0.5774);
   }
 
   .login-logo {
@@ -296,33 +310,42 @@
   }
 }
 
-/* The way out. LoginGate.jsx removes the screen when it's over. */
+/* The way out: the slant turns until it covers everything, the app takes the
+   login part's place behind it, and the slant fades out. LoginGate.jsx removes
+   the screen when it's over. */
 .login-screen.is-leaving {
-  background: none;
-  pointer-events: none;
+  background-color: transparent;
+  transition: background-color 0s 0.75s;
 }
 
 .is-leaving .login-content {
   opacity: 0;
-  transition: opacity 0.25s;
+  transition: opacity 0s 0.75s;
+}
+
+.is-leaving .login-slant-layer {
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.45s ease-in-out 0.8s;
 }
 
 .is-leaving .login-slant,
 .is-leaving .login-slant-still {
-  transition: transform 1s cubic-bezier(0.6, 0, 0.25, 1) 0.1s;
+  transition: transform 0.85s cubic-bezier(0.65, 0, 0.2, 1);
 }
 
+/* Exactly upright: any further would open a gap next to the pivot. */
 .is-leaving .login-slant {
-  transform: rotate(-92deg);
+  transform: rotate(90deg);
 }
 
 .is-leaving .login-slant-still {
-  transform: rotate(62deg);
+  transform: rotate(-120deg);
 }
 
 .is-leaving .login-slant-trail {
   visibility: visible;
-  animation: login-trail 1s linear 0.1s both;
+  animation: login-trail 0.85s linear both;
 }
 
 @keyframes login-trail {
@@ -340,7 +363,7 @@
 .app-behind-login.is-appearing {
   opacity: 1;
   filter: blur(0);
-  transition: opacity 0.45s ease-out 0.5s, filter 0.55s ease-out 0.5s;
+  transition: opacity 0s 0.75s, filter 0.6s ease-out 0.8s;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -349,14 +372,22 @@
     animation: none;
   }
 
+  /* Everything stays where it is and fades out. */
+  .login-screen.is-leaving,
+  .is-leaving .login-content,
+  .is-leaving .login-slant-layer {
+    transition-duration: 0.4s;
+    transition-delay: 0s;
+  }
+
   .is-leaving .login-slant {
     transform: rotate(-30deg);
-    opacity: 0;
-    transition: opacity 0.4s;
+    transition: none;
   }
 
   .is-leaving .login-slant-still {
     transform: none;
+    transition: none;
   }
 
   .login-screen .login-slant-trail {
@@ -365,5 +396,9 @@
 
   .app-behind-login {
     filter: none;
+  }
+
+  .app-behind-login.is-appearing {
+    transition: none;
   }
 }

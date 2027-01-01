@@ -60,19 +60,32 @@ function makeStrip(order) {
 
 const STRIPS = ORDERS.map(makeStrip)
 
-// Styles for enough rows to fill `height` pixels, listed from top to bottom.
-export function makeIconRows(height) {
-  const count = Math.ceil(height / AVERAGE_ROW) + 1
-  return Array.from({ length: count }, (_, fromBottom) => {
-    const [rowHeight, speed] = SIZES[fromBottom % SIZES.length]
-    const seconds = (rowHeight * STRIP_RATIO) / speed
-    return {
-      '--row-height': `${rowHeight}px`,
-      '--row-icons': STRIPS[fromBottom % STRIPS.length],
-      '--row-color': fromBottom % 3 === 0 ? 'color-mix(in srgb, var(--bg) 45%, var(--accent))' : 'var(--bg)',
-      animationDuration: `${seconds.toFixed(1)}s`,
-      // Starts each row somewhere else in its strip.
-      animationDelay: `-${((seconds * ((fromBottom * 37) % 100)) / 100).toFixed(1)}s`,
-    }
-  }).reverse()
+// Unlike %, never negative.
+const mod = (n, length) => ((n % length) + length) % length
+
+// `position` counts up from the slant's edge: 0 is the row just above it, -1
+// the one just below.
+function makeRow(position) {
+  const [rowHeight, speed] = SIZES[mod(position, SIZES.length)]
+  const seconds = (rowHeight * STRIP_RATIO) / speed
+  return {
+    '--row-height': `${rowHeight}px`,
+    '--row-icons': STRIPS[mod(position, STRIPS.length)],
+    '--row-color': mod(position, 3) === 0 ? 'color-mix(in srgb, var(--bg) 45%, var(--accent))' : 'var(--bg)',
+    animationDuration: `${seconds.toFixed(1)}s`,
+    // Starts each row somewhere else in its strip.
+    animationDelay: `-${((seconds * mod(position * 37, 100)) / 100).toFixed(1)}s`,
+  }
+}
+
+const countRows = (height) => Math.ceil(height / AVERAGE_ROW) + 1
+
+// Styles for enough rows to fill `height` pixels above or below the slant's
+// edge, listed from top to bottom.
+export function makeRowsAbove(height) {
+  return Array.from({ length: countRows(height) }, (_, i) => makeRow(i)).reverse()
+}
+
+export function makeRowsBelow(height) {
+  return Array.from({ length: countRows(height) }, (_, i) => makeRow(-1 - i))
 }

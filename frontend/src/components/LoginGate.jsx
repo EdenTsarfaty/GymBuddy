@@ -7,8 +7,8 @@ import { removePushRegistration } from '../push'
 import LoginScreen from './LoginScreen'
 
 const GREETING_MS = 1700
-// The slant's 0.1s delay and 1s swing in LoginScreen.css, and a little more.
-const LEAVING_MS = 1150
+// The way out in LoginScreen.css takes 1.4s, and this a little more.
+const LEAVING_MS = 1450
 
 const WELCOME_BACK_LINES = [
   'Time to start lifting again.',
@@ -147,7 +147,7 @@ function LoginGate() {
       {showsApp && (
         <div
           className={phase === 'app' ? '' : `app-behind-login ${phase === 'leaving' ? 'is-appearing' : ''}`}
-          inert={phase === 'greeting'}
+          inert={phase !== 'app'}
         >
           <App login={login} onLogOut={logOut} />
         </div>
