@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { API_BASE } from '../apiBase'
+import { useFittedTitle } from '../useFittedTitle'
 import LottiePlayer from './LottiePlayer'
 import MuscleDiagram from './MuscleDiagram'
 import ChatIcon from './icons/ChatIcon'
@@ -214,6 +215,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
   const statsRef = useRef(null)
   const statsFlipRectRef = useRef(null)
   const [editing, setEditing] = useState(false)
+  const titleRef = useFittedTitle([exercise, sets, reps, weight, duration, editing, !!photoUrl && !photoFailed].join('|'))
   const [swapOpen, setSwapOpen] = useState(false)
   const [draftSets, setDraftSets] = useState(sets)
   const [draftReps, setDraftReps] = useState(reps ?? MIN_REPS)
@@ -468,7 +470,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
         className={`workout-card ${completed ? 'is-completed' : ''} ${isSwiping ? 'is-dragging' : ''} ${isReverting ? 'is-reverting' : ''}`}
         style={{ '--drag-x': `${dragPx}px` }}
       >
-      <div className={`workout-card-main ${photoExpandActive ? 'is-photo-expanded' : ''}`}>
+      <div className={`workout-card-main ${photoUrl && !photoFailed ? 'has-photo' : ''} ${photoExpandActive ? 'is-photo-expanded' : ''}`}>
         {photoUrl && !photoFailed && (
           <div className={`workout-card-photo-thumb ${photoExpandActive ? 'is-expanded' : ''}`}>
             <img src={displayedPhotoSrc} alt="" onError={() => setPhotoFailed(true)} />
@@ -477,6 +479,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
         <div className={`workout-card-header-content ${photoExpandActive ? 'is-stacked' : ''}`}>
         <div className="workout-card-title-group">
           <h3
+            ref={titleRef}
             className="workout-card-title"
             style={{ '--title-len': exercise.length }}
           >{exercise}</h3>

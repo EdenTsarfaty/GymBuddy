@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useFittedTitle } from '../useFittedTitle'
 import CompleteIcon from './icons/CompleteIcon'
 import CircleSlashIcon from './icons/CircleSlashIcon'
 import ChevronDownIcon from './icons/ChevronDownIcon'
@@ -35,6 +36,7 @@ function formatDuration(seconds) {
 function HistoryWorkoutCard({ entry }) {
   const [expanded, setExpanded] = useState(false)
   const { name, sets, reps, weight, duration, completed, stale, live } = entry
+  const titleRef = useFittedTitle([name, sets, reps, weight, duration].join('|'))
   const hasSets = sets > 0
   const hasReps = reps > 0
   const hasDuration = duration !== null && duration !== undefined
@@ -47,7 +49,7 @@ function HistoryWorkoutCard({ entry }) {
           <div className="workout-card-title-group">
             <div className="history-card-status">
               {completed ? <CompleteIcon size={16} /> : <CircleSlashIcon size={16} />}
-              <h3 className="workout-card-title" style={{ '--title-len': name.length }}>{name}</h3>
+              <h3 ref={titleRef} className="workout-card-title">{name}</h3>
             </div>
             {stale && <p className="history-card-note">This exercise has since changed — showing it as it was</p>}
             {!completed && <p className="history-card-note">Not completed</p>}

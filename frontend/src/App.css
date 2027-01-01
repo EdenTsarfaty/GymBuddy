@@ -1942,8 +1942,9 @@
   color: var(--text-muted);
 }
 
+/* --title-size is set by useFittedTitle, for names that don't fit. */
 .workout-card-title {
-  font-size: clamp(15px, calc(26px - var(--title-len) * 0.22px), 20px);
+  font-size: var(--title-size, 18px);
   font-weight: 600;
   margin: 0;
   overflow: hidden;
@@ -2008,7 +2009,7 @@
 .workout-card-right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .stat {
@@ -2047,6 +2048,33 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 1px 10px;
+}
+
+/* A photo takes space from the name, so the stats next to it are tighter. */
+.workout-card-main.has-photo {
+  gap: 10px;
+}
+
+.has-photo .workout-card-header-content:not(.is-stacked) {
+  gap: 8px;
+}
+
+.has-photo .workout-card-main-right {
+  gap: 4px;
+}
+
+.has-photo .workout-card-right {
+  gap: 6px;
+}
+
+.has-photo .workout-card-right .stat-label {
+  font-size: 9px;
+  letter-spacing: 0.2px;
+}
+
+.has-photo .workout-card-right .stat-value {
+  font-size: 13px;
+  padding: 1px 6px;
 }
 
 .stat-value.reps-value {
