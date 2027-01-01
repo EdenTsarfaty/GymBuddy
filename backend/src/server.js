@@ -14,6 +14,7 @@ const streak = require('./streak')
 const workoutHistory = require('./workoutHistory')
 const streakGuardian = require('./streakGuardian')
 const exercisePhotos = require('./exercisePhotos')
+const exercisePictures = require('./exercisePictures')
 const savedExercises = require('./savedExercises')
 const push = require('./push')
 const { isTailscaleConnected } = require('./tailscale')
@@ -295,7 +296,7 @@ fastify.post('/api/exercises/generate', async (request, reply) => {
 // does), reusing the existing deletes/plan and /api/exercises/generate
 // endpoints, so it can show the same day-progress overlay either way.
 fastify.post('/api/plan/day/exercises', async (request, reply) => {
-  const { user_id, day, include_current, comments } = request.body || {}
+  const { user_id, day, include_current, comments, include_warm_up, include_stretch } = request.body || {}
   const uid = user_id ? Number(user_id) : 1
 
   if (!VALID_DAYS.includes(day)) {
@@ -318,7 +319,13 @@ fastify.post('/api/plan/day/exercises', async (request, reply) => {
 
   try {
     const savedNames = savedExercises.listNames(uid)
-    const names = await generateDayExercises(profile, dayTitle, { currentExercises: currentNames, comments, savedNames }, (type, content) => {
+    const names = await generateDayExercises(profile, dayTitle, {
+      currentExercises: currentNames,
+      comments,
+      savedNames,
+      includeWarmUp: include_warm_up ?? true,
+      includeStretch: include_stretch ?? true,
+    }, (type, content) => {
       try { writeLLMLog(uid, type, content) } catch {}
     })
     return { names: savedExercises.uniqueNames(names) }
@@ -1256,55 +1263,53 @@ fastify.post('/api/exercises/:id/photo/revert', async (request, reply) => {
   return parseExerciseRow(updated)
 })
 
-// Image search for the Edit Plan photo picker — Serper.dev's /images
-// endpoint. Only ever returns URLs for the client to render/pick from (the
-// same "URLs only, never fetched server-side" model as the PUT .../photo
-// endpoint above) — never downloads or stores the images itself. Returns
-// 503 rather than erroring hard when the key isn't configured, since this
-// is optional and the rest of Edit Plan works without it.
+// Image search for the Edit Plan photo picker. Returns 503 rather than erroring
+// hard when the key isn't configured, since this is optional and the rest of
+// Edit Plan works without it.
 fastify.get('/api/image-search', async (request, reply) => {
   const q = (request.query.q || '').trim()
   if (!q) {
     reply.code(400)
     return { error: 'q is required' }
   }
-
-  const apiKey = process.env.SERPER_API_KEY
-  if (!apiKey) {
+  if (!exercisePictures.isConfigured()) {
     reply.code(503)
     return { error: 'Image search is not configured' }
   }
 
-  let data
   try {
-    const res = await fetch('https://google.serper.dev/images', {
-      method: 'POST',
-      headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ q, num: 9, safe: 'active' }),
-    })
-    if (!res.ok) throw new Error(`Serper returned ${res.status}`)
-    data = await res.json()
+    const pictures = await exercisePictures.searchPictures(q)
+    // GIFs turn out to be a genuinely better fit for an exercise photo than a
+    // static frame — they show the actual movement — so surface them first
+    // rather than leaving it to whatever order Serper happened to return.
+    return { results: pictures.sort((a, b) => Number(b.isGif) - Number(a.isGif)) }
   } catch (err) {
     logError('GET /api/image-search', err)
     reply.code(502)
     return { error: 'Image search failed' }
   }
+})
 
-  // GIFs turn out to be a genuinely better fit for an exercise photo than a
-  // static frame — they show the actual movement — so surface them first
-  // rather than leaving it to whatever order Serper happened to return.
-  // Detected off the URL's extension since Serper doesn't expose a format
-  // field; not perfect (an extensionless GIF slips through unmarked) but a
-  // reasonable, cheap signal.
-  const isGif = (url) => /\.gif(\?|$)/i.test(url || '')
-  const results = (data.images || [])
-    .map((item) => ({
-      url: item.imageUrl,
-      thumbnailUrl: item.thumbnailUrl || item.imageUrl,
-      isGif: isGif(item.imageUrl),
-    }))
-    .sort((a, b) => Number(b.isGif) - Number(a.isGif))
-  return { results }
+// Pictures that suit this exercise, best first, for the app to set the first
+// one that loads (see frontend/src/exercisePicture.js). Can be an empty list.
+fastify.post('/api/exercises/:id/photo/suggest', async (request, reply) => {
+  const card = savedExercises.getActiveCard(request.params.id)
+  if (!card) {
+    reply.code(404)
+    return { error: 'Exercise not found' }
+  }
+  if (!exercisePictures.isConfigured()) {
+    reply.code(503)
+    return { error: 'Image search is not configured' }
+  }
+
+  try {
+    return { urls: await exercisePictures.suggestPictures(card) }
+  } catch (err) {
+    logError('POST /api/exercises/:id/photo/suggest', err)
+    reply.code(502)
+    return { error: 'Failed to find a picture' }
+  }
 })
 
 // Video search for the Edit Plan YouTube picker — reuses searchYouTube from

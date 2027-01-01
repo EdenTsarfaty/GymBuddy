@@ -17,6 +17,7 @@ import WorkoutCompleteCelebration from './components/WorkoutCompleteCelebration'
 import PlugOffIcon from './components/icons/PlugOffIcon'
 import PlanGeneratingOverlay from './components/PlanGeneratingOverlay'
 import RegeneratePlanModal from './components/RegeneratePlanModal'
+import { createPictureFinder } from './exercisePicture'
 import EditPlanView from './components/EditPlanView'
 import WorkoutProfilePage from './components/WorkoutProfilePage'
 import StreakFreezeNotice from './components/StreakFreezeNotice'
@@ -1679,15 +1680,17 @@ function App({ login, onLogOut }) {
       setPlanStructure(structure)
       setPlanPhase('generating')
 
+      const addPicture = createPictureFinder()
       await Promise.all(
         structure.map((dayPlan, dayIndex) =>
           Promise.all(
             dayPlan.exercises.map(async (exerciseName, position) => {
-              await apiFetch(`/api/exercises/generate`, {
+              const generated = await apiFetch(`/api/exercises/generate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title: exerciseName, day: dayPlan.day, user_id: currentUser.id, sort_order: position }),
               })
+              if (settings.includePictures && generated.ok) await addPicture(await generated.json())
               setPlanStructure((prev) =>
                 prev.map((d, i) =>
                   i === dayIndex

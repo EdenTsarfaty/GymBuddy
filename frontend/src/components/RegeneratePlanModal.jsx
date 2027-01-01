@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import CheckIcon from './icons/CheckIcon'
-import XIcon from './icons/XIcon'
-import TreadmillIcon from './icons/TreadmillIcon'
-import StretchIcon from './icons/StretchIcon'
+import ToggleRow from './ToggleRow'
+import RegenerateChecks from './RegenerateChecks'
+import { DEFAULT_CHECKS } from '../regenerateDefaults'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -12,12 +11,11 @@ function RegeneratePlanModal({ beginnerMode, onClose, onGenerate, onBeginnerChan
   const [daysPerWeek, setDaysPerWeek] = useState(3)
   const [beginner, setBeginner] = useState(beginnerMode)
   const [startDay, setStartDay] = useState('Sunday')
-  const [includeWarmUp, setIncludeWarmUp] = useState(true)
-  const [includeStretch, setIncludeStretch] = useState(true)
+  const [checks, setChecks] = useState(DEFAULT_CHECKS)
   const [confirming, setConfirming] = useState(false)
 
   function handleConfirm() {
-    onGenerate({ daysPerWeek, beginner, startDay, includeWarmUp, includeStretch })
+    onGenerate({ daysPerWeek, beginner, startDay, ...checks })
   }
 
   return (
@@ -46,29 +44,14 @@ function RegeneratePlanModal({ beginnerMode, onClose, onGenerate, onBeginnerChan
                   </div>
                 </div>
 
-                <div className="regen-row">
-                  <span className="regen-label">Beginner mode</span>
-                  <button
-                    type="button"
-                    className="theme-toggle-pill beginner-toggle-pill"
-                    role="switch"
-                    aria-checked={beginner}
-                    data-on={String(beginner)}
-                    onClick={() => {
-                      const next = !beginner
-                      setBeginner(next)
-                      onBeginnerChange(next)
-                    }}
-                  >
-                    <div className="theme-toggle-thumb" style={{ transform: `translateX(${beginner ? 100 : 0}%)` }} />
-                    <span className={`theme-toggle-option ${!beginner ? 'is-active' : ''}`}>
-                      <XIcon size={14} />
-                    </span>
-                    <span className={`theme-toggle-option ${beginner ? 'is-active' : ''}`}>
-                      <CheckIcon size={14} />
-                    </span>
-                  </button>
-                </div>
+                <ToggleRow
+                  label="Beginner mode"
+                  isOn={beginner}
+                  onChange={(next) => {
+                    setBeginner(next)
+                    onBeginnerChange(next)
+                  }}
+                />
 
                 <div className="regen-row">
                   <span className="regen-label">Start on</span>
@@ -86,28 +69,7 @@ function RegeneratePlanModal({ beginnerMode, onClose, onGenerate, onBeginnerChan
                   </div>
                 </div>
 
-                <div className="regen-row regen-row-checks">
-                  <label className={`regen-check ${includeWarmUp ? 'is-checked' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={includeWarmUp}
-                      onChange={() => setIncludeWarmUp((v) => !v)}
-                    />
-                    <span className="regen-check-box" aria-hidden="true" />
-                    <TreadmillIcon size={24} />
-                    <span className="regen-check-label">Warm up</span>
-                  </label>
-                  <label className={`regen-check ${includeStretch ? 'is-checked' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={includeStretch}
-                      onChange={() => setIncludeStretch((v) => !v)}
-                    />
-                    <span className="regen-check-box" aria-hidden="true" />
-                    <StretchIcon size={24} />
-                    <span className="regen-check-label">Stretch</span>
-                  </label>
-                </div>
+                <RegenerateChecks checks={checks} onChange={setChecks} />
               </div>
 
               <button className="goals-save-btn" onClick={() => setConfirming(true)}>Generate</button>

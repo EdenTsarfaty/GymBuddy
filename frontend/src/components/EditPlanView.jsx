@@ -37,6 +37,10 @@ import AiPhotoIcon from './icons/AiPhotoIcon'
 import CloudIcon from './icons/CloudIcon'
 import KebabIcon from './icons/KebabIcon'
 import PlanGeneratingOverlay from './PlanGeneratingOverlay'
+import RegenerateChecks from './RegenerateChecks'
+import ToggleRow from './ToggleRow'
+import { DEFAULT_CHECKS } from '../regenerateDefaults'
+import { createPictureFinder } from '../exercisePicture'
 import { isSameExercise, nameKey, searchSaved, updateShared } from '../sharedExercise'
 import XIcon from './icons/XIcon'
 import ChevronLeftIcon from './icons/ChevronLeftIcon'
@@ -178,13 +182,14 @@ const ACTION_ERROR_MS = 6000
 
 function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
   const [title, setTitle] = useState(dayTitle)
+  const [checks, setChecks] = useState(DEFAULT_CHECKS)
   return (
     <RegenerateModal
       heading="Regenerate day"
       includeLabel="Include current day plan"
       placeholder="e.g. swap the leg press, add more back volume…"
       onClose={onClose}
-      onConfirm={(options) => onConfirm({ ...options, title: title.trim() })}
+      onConfirm={(options) => onConfirm({ ...options, ...checks, title: title.trim() })}
     >
       <div className="regen-row">
         <span className="regen-label">Day title</span>
@@ -196,6 +201,7 @@ function RegenerateDayModal({ dayTitle, onClose, onConfirm }) {
           placeholder="e.g. Back and Biceps"
         />
       </div>
+      <RegenerateChecks checks={checks} onChange={setChecks} />
     </RegenerateModal>
   )
 }
@@ -955,25 +961,7 @@ function RegenerateModal({ heading, includeLabel, placeholder, children, onClose
           <h2 className="regen-title">{heading}</h2>
           <div className="regen-rows">
             {children}
-            <div className="regen-row">
-              <span className="regen-label">{includeLabel}</span>
-              <button
-                type="button"
-                className="theme-toggle-pill beginner-toggle-pill"
-                role="switch"
-                aria-checked={includeCurrent}
-                data-on={String(includeCurrent)}
-                onClick={() => setIncludeCurrent((v) => !v)}
-              >
-                <div className="theme-toggle-thumb" style={{ transform: `translateX(${includeCurrent ? 100 : 0}%)` }} />
-                <span className={`theme-toggle-option ${!includeCurrent ? 'is-active' : ''}`}>
-                  <XIcon size={14} />
-                </span>
-                <span className={`theme-toggle-option ${includeCurrent ? 'is-active' : ''}`}>
-                  <CheckIcon size={14} />
-                </span>
-              </button>
-            </div>
+            <ToggleRow label={includeLabel} isOn={includeCurrent} onChange={setIncludeCurrent} />
             <label className="edit-plan-field">
               <span>Comments (optional)</span>
               <textarea
@@ -2202,7 +2190,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
   // wipe the day's current exercises, then create each new one in parallel
   // via the same /api/exercises/generate every other add-exercise flow uses
   // — so the loading experience is the real thing, not a lookalike.
-  async function handleRegenerateDayConfirm({ title, includeCurrent, comments }) {
+  async function handleRegenerateDayConfirm({ title, includeCurrent, comments, includeWarmUp, includeStretch, includePictures }) {
     setRegenerateDayOpen(false)
     const day = selectedDay
     const previousTitle = dayTitles.get(day) || ''
@@ -2227,7 +2215,14 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       const namesRes = await track(apiFetch(`/api/plan/day/exercises`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, day, include_current: includeCurrent, comments }),
+        body: JSON.stringify({
+          user_id: userId,
+          day,
+          include_current: includeCurrent,
+          comments,
+          include_warm_up: includeWarmUp,
+          include_stretch: includeStretch,
+        }),
       }))
       if (!namesRes.ok) throw new Error('Failed to generate day')
       const { names } = await namesRes.json()
@@ -2239,6 +2234,7 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
         await persistPlan({ deletes: removedItems.map((it) => it.id) })
       }
 
+      const addPicture = createPictureFinder()
       const createdRows = []
       await Promise.all(
         names.map(async (name, position) => {
@@ -2247,7 +2243,10 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title: name, day, user_id: userId, sort_order: position }),
           }))
-          if (res.ok) createdRows.push(await res.json())
+          if (res.ok) {
+            const row = await res.json()
+            createdRows.push(includePictures ? await addPicture(row) : row)
+          }
           setDayGenStructure((prev) => prev.map((d) => {
             const completed = d.completed + 1
             return { ...d, completed, done: completed >= d.exercises.length }
@@ -2258,7 +2257,11 @@ function EditPlanView({ allExercises, dayTitles, dayCardioTypes, dayPlannedDurat
       const createdWithKeys = createdRows
         .map((row) => ({ ...row, _key: String(row.id) }))
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      setDraft((current) => ({ ...current, [day]: createdWithKeys }))
+      // A saved exercise may have got its first picture, so its other days show it too.
+      setDraft((current) => createdRows.reduce(
+        (next, row) => updateSharedInDraft(next, row, { photo: row.photo }),
+        { ...current, [day]: createdWithKeys },
+      ))
       pushUndo({ kind: 'regenerateDay', day, removed: removedItems, created: createdRows })
     } catch {
       setActionError("Couldn't regenerate this day — check your connection and try again.")
