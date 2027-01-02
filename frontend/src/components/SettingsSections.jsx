@@ -9,6 +9,7 @@ import MaleIcon from './icons/MaleIcon'
 import MonitorIcon from './icons/MonitorIcon'
 import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
+import DateField from './DateField'
 import MusicProviderPicker from './MusicProviderPicker'
 import PushStatus from './PushStatus'
 import StreakGuardianPasswordModal from './StreakGuardianPasswordModal'
@@ -346,14 +347,13 @@ export function FreezeSection({ profile, save, disabled, userId, onGuardianChang
       ) : (
         <Row label="Return date">
           <span className="settings-freeze-date">
-            <input
-              type="date"
+            <DateField
+              label="Return date"
               className={`settings-input ${isDateMissing ? 'is-error' : ''}`}
-              aria-label="Return date"
               min={todayISODate()}
               value={date}
               disabled={disabled}
-              onChange={(e) => { setDate(e.target.value); setIsDateMissing(false) }}
+              onChange={(next) => { setDate(next); setIsDateMissing(false) }}
             />
             <button type="button" className="bio-edit-btn streak-freeze-btn" disabled={disabled} onClick={activate}>Activate</button>
           </span>

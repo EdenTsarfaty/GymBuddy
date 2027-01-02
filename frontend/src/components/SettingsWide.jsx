@@ -126,6 +126,7 @@ function SettingsWide({
       id: 'freeze',
       title: 'Streak Freeze',
       summary: profile && (profile.streak_freeze_until ? `Active until ${formatFreezeDate(profile.streak_freeze_until)}` : 'Off'),
+      isHighlighted: !!profile?.streak_freeze_until,
     },
     { id: 'look', title: 'Theme and music', summary: `${capitalize(themeMode)}, ${musicProvider === 'none' ? 'no music' : capitalize(musicProvider)}` },
   ]
@@ -147,7 +148,7 @@ function SettingsWide({
           onLogOut={() => (holdFor(onLogOut) ? false : onLogOut())}
         />
         <nav className="settings-nav" aria-label="Settings">
-          {items.map(({ id, title, summary }) => (
+          {items.map(({ id, title, summary, isHighlighted }) => (
             <button
               key={id}
               type="button"
@@ -157,7 +158,7 @@ function SettingsWide({
             >
               <b>{title}</b>
               {/* Keeps its line while loading, so the list doesn't move. */}
-              <span>{summary || '\u00a0'}</span>
+              <span className={isHighlighted ? 'is-highlighted' : ''}>{summary || '\u00a0'}</span>
             </button>
           ))}
         </nav>

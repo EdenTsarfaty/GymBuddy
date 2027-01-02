@@ -4,6 +4,7 @@ import MonitorIcon from './icons/MonitorIcon'
 import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
+import DateField from './DateField'
 import MusicProviderPicker from './MusicProviderPicker'
 import UserCard from './UserCard'
 import PushStatus from './PushStatus'
@@ -256,12 +257,12 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
               <div className="goals-list">
                 <div className="regen-row">
                   <span className="regen-label">Return date</span>
-                  <input
-                    type="date"
+                  <DateField
+                    label="Return date"
                     className={`reminder-time-input streak-freeze-date-input ${showError ? 'is-error' : ''}`}
                     min={todayISODate()}
                     value={date}
-                    onChange={(e) => { setDate(e.target.value); setShowError(false) }}
+                    onChange={(next) => { setDate(next); setShowError(false) }}
                   />
                 </div>
                 {showError && (
@@ -465,7 +466,7 @@ function SettingsPage({ planDays, themeMode, onChangeThemeMode, onChangeBeginner
       <div className={`settings-row ${streakFreezeFlashing ? 'is-flashing' : ''}`}>
         <div className="settings-row-label-group">
           <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Streak Freeze</span>
-          <span className={`settings-row-sublabel ${isProfileLocked ? 'is-disabled' : ''}`}>
+          <span className={`settings-row-sublabel ${isProfileLocked ? 'is-disabled' : ''} ${profile.streak_freeze_until ? 'is-highlighted' : ''}`}>
             {profile.streak_freeze_until ? `Active until ${formatFreezeDate(profile.streak_freeze_until)}` : "Keeps your streak while you're away"}
           </span>
         </div>

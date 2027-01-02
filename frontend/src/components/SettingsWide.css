@@ -108,6 +108,11 @@ html.is-wide {
     color: var(--text);
   }
 
+  .settings-nav button span.is-highlighted {
+    font-weight: 600;
+    color: var(--accent);
+  }
+
   .settings-side .settings-about {
     gap: 10px;
     white-space: nowrap;
