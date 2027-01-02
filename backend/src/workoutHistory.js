@@ -13,8 +13,15 @@ function addDays(dateStr, days) {
 // Inserts an uncompleted placeholder row for every exercise currently on
 // `day`, for the given date. INSERT OR IGNORE makes this a no-op for any
 // exercise that already has a row for that date — never overwrites a real
-// completion or an earlier-frozen placeholder.
+// completion or an earlier-frozen placeholder. Placeholders of exercises no
+// longer on the day go, or replacing its plan would leave both plans there.
 function rosterDay(userId, day, dateStr) {
+  db.prepare(`
+    DELETE FROM workout_history
+    WHERE user_id = ? AND real_date = ? AND completed_at IS NULL
+      AND exercise_id NOT IN (SELECT id FROM exercises WHERE user_id = ? AND day = ? AND deleted_at IS NULL)
+  `).run(userId, dateStr, userId, day)
+
   const items = db.prepare(
     'SELECT id, name, sets, reps, weight, duration FROM exercise_cards WHERE user_id = ? AND day = ? AND deleted_at IS NULL',
   ).all(userId, day)
@@ -30,15 +37,17 @@ function rosterDay(userId, day, dateStr) {
   }
 }
 
-// Backfills every date's roster from wherever this last ran through today —
+// Backfills every date's roster from the day after this last ran through today —
 // same "walk forward, no retroactive history before this ever ran" pattern
 // as streak.js's syncScheduledWorkouts, with the same accepted limitation: a
 // gap day nobody opened the app for gets caught up using whatever the plan
-// looks like *now*, not a true point-in-time snapshot of that date.
+// looks like *now*, not a true point-in-time snapshot of that date. Dates it
+// did run on are left alone: the plan may have changed since.
 function syncRoster(userId) {
   const today = todayISODate()
   const profile = db.prepare('SELECT history_synced_until FROM user_profile WHERE id = ?').get(userId)
-  let cursor = profile?.history_synced_until || today
+  const syncedUntil = profile?.history_synced_until
+  let cursor = syncedUntil && syncedUntil < today ? addDays(syncedUntil, 1) : today
 
   while (cursor <= today) {
     rosterDay(userId, weekdayName(cursor), cursor)
@@ -79,16 +88,19 @@ function recordCompletion(userId, exerciseId) {
 
 // Reverses recordCompletion for a same-day uncheck — reverts to an
 // uncompleted placeholder rather than deleting the row, so the day's roster
-// stays intact. Scoped to today only: a real_date in the past can't be
+// stays intact. An exercise of another weekday was never on that roster, so
+// its row does go. Scoped to today only: a real_date in the past can't be
 // reopened this way, by construction (not just convention).
 function recordUncompletion(userId, exerciseId) {
   const realDate = todayISODate()
   db.prepare(
     'UPDATE workout_history SET completed_at = NULL WHERE user_id = ? AND exercise_id = ? AND real_date = ?',
   ).run(userId, exerciseId, realDate)
-  return db.prepare(
+  const row = db.prepare(
     'SELECT * FROM workout_history WHERE user_id = ? AND exercise_id = ? AND real_date = ?',
   ).get(userId, exerciseId, realDate)
+  if (row && row.day !== weekdayName(realDate)) db.prepare('DELETE FROM workout_history WHERE id = ?').run(row.id)
+  return row
 }
 
 // One row per exercise scheduled that real date. `stale` is per-exercise, not
