@@ -90,12 +90,6 @@
   animation-name: plan-menu-in-left;
 }
 
-/* The back button sits outside the menu, so it moves to the side with room. */
-.page-header.is-home .plan-menu-back {
-  left: auto;
-  right: -38px;
-}
-
 @keyframes plan-menu-in-left {
   from {
     opacity: 0;
@@ -1058,6 +1052,16 @@
   gap: 6px;
 }
 
+.today-chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.2s;
+}
+
+.today-chevron.is-open {
+  transform: rotate(180deg);
+}
+
 .today-subtitle {
   font-size: 12px;
   font-weight: 500;
@@ -1099,81 +1103,6 @@
   padding: 4px;
   z-index: 10;
   animation: plan-menu-in 0.15s ease-out;
-}
-
-.plan-menu-separator {
-  height: 1px;
-  margin: 4px -4px;
-  background: var(--accent);
-  opacity: 0.4;
-}
-
-.plan-menu-option {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-h);
-  background: none;
-  border: none;
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
-
-.plan-menu-option:hover:not(:disabled),
-.plan-menu-option:active:not(:disabled) {
-  background: var(--chip-bg);
-}
-
-.plan-menu-option.is-view-toggle {
-  color: var(--accent);
-}
-
-.plan-menu-option.is-empty-day {
-  color: var(--text-muted);
-  opacity: 0.85;
-}
-
-.plan-menu-option.is-picked-day {
-  background: var(--accent-tint-bg);
-  font-weight: 600;
-}
-
-.plan-menu-option:disabled {
-  color: var(--text-muted);
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.plan-menu-option.is-today {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-.plan-menu-back {
-  position: absolute;
-  top: -1px;
-  left: -38px;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--card-bg);
-  border: 1.5px solid var(--accent);
-  box-shadow: var(--shadow-menu);
-  color: var(--text-h);
-  cursor: pointer;
-}
-
-.plan-menu-back:hover {
-  color: var(--accent);
-  background: var(--chip-bg);
 }
 
 .plan-menu-month {
@@ -1421,6 +1350,116 @@
 
 [data-theme='light'] .month-grid-day.is-today {
   background: color-mix(in srgb, var(--accent) 26%, white);
+}
+
+.month-grid-day.is-picked {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* This week at the top of the homescreen, see WeekRow.jsx. */
+.week-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: -8px;
+}
+
+.week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: none;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  padding: 5px 0 7px;
+  cursor: pointer;
+}
+
+.week-day.is-today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.week-day.is-selected {
+  background: var(--card-bg);
+  border-color: var(--border);
+  color: var(--text-h);
+  font-weight: 700;
+}
+
+.week-day.is-selected.is-today {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.week-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.week-day-mark {
+  --state: var(--text-h);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--state);
+  background: var(--chip-bg);
+}
+
+.week-day-mark.is-rest {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--border);
+}
+
+.week-day-mark:is(.is-green, .is-turquoise, .is-orange, .is-red, .is-purple) {
+  background: color-mix(in srgb, var(--state) 20%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--state);
+}
+
+.week-day-mark.is-green {
+  --state: #52b16b;
+}
+
+.week-day-mark.is-turquoise {
+  --state: #1fcdf0;
+}
+
+.week-day-mark.is-orange {
+  --state: #da9734;
+}
+
+.week-day-mark.is-red {
+  --state: #d25850;
+}
+
+.week-day-mark.is-purple {
+  --state: #9b6fd8;
+}
+
+/* Darker than the calendar's dots: these also colour a thin icon. */
+[data-theme='light'] .week-day-mark.is-green {
+  --state: #2f8748;
+}
+
+[data-theme='light'] .week-day-mark.is-turquoise {
+  --state: #0b87a3;
+}
+
+[data-theme='light'] .week-day-mark.is-orange {
+  --state: #a86a0c;
+}
+
+[data-theme='light'] .week-day-mark.is-red {
+  --state: #b8423a;
 }
 
 @keyframes view-in {
@@ -1918,6 +1957,10 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.history-card-status svg {
+  flex-shrink: 0;
 }
 
 .history-card.is-completed .history-card-status {
@@ -2575,16 +2618,6 @@
   gap: 8px;
 }
 
-.page-footer {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 32px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
 .report-bug-link {
   display: flex;
   align-items: center;
@@ -2984,7 +3017,6 @@
   font-weight: 600;
 }
 
-/* Same look as the day picker's chosen day (plan-menu-option.is-picked-day). */
 .dropdown-picker-option.is-picked,
 .dropdown-picker-option.is-picked:hover {
   background: var(--accent-tint-bg);

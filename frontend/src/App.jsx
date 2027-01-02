@@ -1,11 +1,10 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ChatView from './components/ChatView'
 import TimerView from './components/TimerView'
 import WorkoutCard from './components/WorkoutCard'
 import HistoryWorkoutCard from './components/HistoryWorkoutCard'
 import Logo from './components/Logo'
 import SettingsPage from './components/SettingsPage'
-import CalendarIcon from './components/icons/CalendarIcon'
 import OfflineIcon from './components/icons/OfflineIcon'
 import ChevronDownIcon from './components/icons/ChevronDownIcon'
 import ChevronLeftIcon from './components/icons/ChevronLeftIcon'
@@ -21,7 +20,6 @@ import { createPictureFinder } from './exercisePicture'
 import EditPlanView from './components/EditPlanView'
 import WorkoutProfilePage from './components/WorkoutProfilePage'
 import StreakFreezeNotice from './components/StreakFreezeNotice'
-import TableIcon from './components/icons/TableIcon'
 import ZzzIcon from './components/icons/ZzzIcon'
 import CheckAllIcon from './components/icons/CheckAllIcon'
 import CompleteIcon from './components/icons/CompleteIcon'
@@ -33,6 +31,7 @@ import UndoIcon from './components/icons/UndoIcon'
 import ResetIcon from './components/icons/ResetIcon'
 import { cardioIconFor } from './components/icons/cardioIcons'
 import HomeBanner from './components/HomeBanner'
+import WeekRow from './components/WeekRow'
 import LogSessionSheet from './components/LogSessionSheet'
 import { apiFetch, isSavedCopy } from './apiFetch'
 import { checkServer, setServerReachable } from './serverStatus'
@@ -480,8 +479,7 @@ function App({ login, onLogOut }) {
       setInterval(() => registration.update(), 60 * 60 * 1000)
     },
   })
-  const [planMenuOpen, setPlanMenuOpen] = useState(false)
-  const [planMenuScreen, setPlanMenuScreen] = useState('root')
+  const [monthOpen, setMonthOpen] = useState(false)
   const [legendOpen, setLegendOpen] = useState(false)
   // Lifted out of HomeBanner itself — App.jsx needs to know when the
   // banner minimizes so it can move it to a different spot in the page
@@ -489,7 +487,6 @@ function App({ login, onLogOut }) {
   const [homeBannerMinimized, setHomeBannerMinimized] = useState(false)
   const [musicPanelOpen, setMusicPanelOpen] = useState(false)
   const [musicPanelRemoveMode, setMusicPanelRemoveMode] = useState(false)
-  const [planView, setPlanView] = useState('week')
   const [calendarMonth, setCalendarMonth] = useState(() => new Date())
   const [selectedDay, setSelectedDay] = useState(today)
   // Non-null when viewing a specific past date's frozen record instead of
@@ -545,7 +542,7 @@ function App({ login, onLogOut }) {
   })
   const pendingEditsRef = useRef(pendingEdits)
   const currentUserRef = useRef(currentUser)
-  const planMenuRef = useRef(null)
+  const monthPickerRef = useRef(null)
   const pageRef = useRef(null)
   const musicButtonRef = useRef(null)
   const musicPanelElRef = useRef(null)
@@ -653,8 +650,10 @@ function App({ login, onLogOut }) {
   // nothing to offer here.
   const todayISOForWeek = toISODate(new Date())
   const selectedOccurrenceISO = historyDate ? null : mostRecentOccurrenceISO(selectedDay, todayISOForWeek)
+  const weekStartISO = startOfWeekISO(todayISOForWeek)
+  const shownISO = historyDate ?? addDaysISO(weekStartISO, weekdays.indexOf(selectedDay))
   const canViewRecordedWorkout = !!selectedOccurrenceISO
-    && selectedOccurrenceISO >= startOfWeekISO(todayISOForWeek)
+    && selectedOccurrenceISO >= weekStartISO
     && selectedOccurrenceISO < todayISOForWeek
 
   // Priority-ordered — HomeBanner shows only the first non-dismissed entry,
@@ -1287,17 +1286,17 @@ function App({ login, onLogOut }) {
   }
 
   useEffect(() => {
-    if (!planMenuOpen) return
+    if (!monthOpen) return
 
     function handleClickOutside(e) {
-      if (planMenuRef.current && !planMenuRef.current.contains(e.target)) {
-        closePlanMenu()
+      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target)) {
+        closeMonth()
       }
     }
 
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [planMenuOpen])
+  }, [monthOpen])
 
   useEffect(() => {
     if (!musicPanelOpen) return
@@ -1369,20 +1368,13 @@ function App({ login, onLogOut }) {
     clearTimeout(musicLongPressTimerRef.current)
   }
 
-  function closePlanMenu() {
-    setPlanMenuOpen(false)
-    setPlanMenuScreen('root')
+  function closeMonth() {
+    setMonthOpen(false)
   }
 
-  function openWeekDays() {
-    setPlanView('week')
-    setPlanMenuScreen('days')
-  }
-
-  function openMonthView() {
-    setPlanView('month')
-    setCalendarMonth(new Date())
-    setPlanMenuScreen('month')
+  function toggleMonth() {
+    if (!monthOpen) setCalendarMonth(new Date())
+    setMonthOpen(!monthOpen)
   }
 
   function shiftMonth(delta) {
@@ -1399,7 +1391,7 @@ function App({ login, onLogOut }) {
   function selectWeekday(day) {
     setSelectedDay(day)
     setHistoryDate(null)
-    closePlanMenu()
+    closeMonth()
   }
 
   // Month view: an explicit date, so today/future always means live, and any
@@ -1409,7 +1401,7 @@ function App({ login, onLogOut }) {
     const todayISO = toISODate(new Date())
     setSelectedDay(weekdayNameFromISO(iso))
     setHistoryDate(iso < todayISO ? iso : null)
-    closePlanMenu()
+    closeMonth()
   }
 
   function viewCurrentPlan() {
@@ -1850,15 +1842,18 @@ function App({ login, onLogOut }) {
             </div>
           </div>
         ) : (
-          <div className="plan-picker" ref={planMenuRef}>
+          <div className="plan-picker" ref={monthPickerRef}>
             <button
               type="button"
               className="today"
-              onClick={() => setPlanMenuOpen((current) => !current)}
-              aria-haspopup="menu"
-              aria-expanded={planMenuOpen}
+              onClick={toggleMonth}
+              aria-haspopup="dialog"
+              aria-expanded={monthOpen}
             >
-              <span className="today-main">{selectedDay}</span>
+              <span className="today-main">
+                {selectedDay}
+                <ChevronDownIcon size={15} className={`today-chevron ${monthOpen ? 'is-open' : ''}`} />
+              </span>
               {isShowingCatchUp ? (
                 <>
                   <span className="today-subtitle is-catchup">Catching up:</span>
@@ -1871,43 +1866,8 @@ function App({ login, onLogOut }) {
               )}
             </button>
 
-            {planMenuOpen && planMenuScreen === 'root' && (
-              <div className="plan-menu" role="menu">
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={planView === 'week'}
-                  className="plan-menu-option is-view-toggle"
-                  onClick={openWeekDays}
-                >
-                  Week
-                  <TableIcon size={18} />
-                </button>
-                <div className="plan-menu-separator" />
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={planView === 'month'}
-                  className="plan-menu-option is-view-toggle"
-                  onClick={openMonthView}
-                >
-                  Month
-                  <CalendarIcon size={18} />
-                </button>
-              </div>
-            )}
-
-            {planMenuOpen && planMenuScreen === 'month' && (
-              <div className="plan-menu plan-menu-month" role="menu">
-                <button
-                  type="button"
-                  className="plan-menu-back"
-                  onClick={() => setPlanMenuScreen('root')}
-                  aria-label="Back to week/month picker"
-                >
-                  <ChevronLeftIcon size={16} />
-                </button>
-
+            {monthOpen && (
+              <div className="plan-menu plan-menu-month" role="dialog" aria-label="Month">
                 <div className="month-nav-header">
                   <button
                     type="button"
@@ -1967,7 +1927,7 @@ function App({ login, onLogOut }) {
                               <button
                                 type="button"
                                 key={`${weekIndex}-${cellIndex}`}
-                                className={`month-grid-day ${isToday ? 'is-today' : ''}`}
+                                className={`month-grid-day ${isToday ? 'is-today' : ''} ${toISODate(cell.date) === shownISO ? 'is-picked' : ''}`}
                                 style={{ gridColumn, gridRow }}
                                 onClick={() => selectMonthDay(cell.date)}
                               >
@@ -2015,33 +1975,6 @@ function App({ login, onLogOut }) {
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
-
-            {planMenuOpen && planMenuScreen === 'days' && (
-              <div className="plan-menu" role="menu">
-                <button
-                  type="button"
-                  className="plan-menu-back"
-                  onClick={() => setPlanMenuScreen('root')}
-                  aria-label="Back to week/month picker"
-                >
-                  <ChevronLeftIcon size={16} />
-                </button>
-                {weekdays.map((day, index) => (
-                  <Fragment key={day}>
-                    {index > 0 && <div className="plan-menu-separator" />}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      aria-checked={day === selectedDay}
-                      className={`plan-menu-option ${day === today ? 'is-today' : ''} ${day === selectedDay ? 'is-picked-day' : ''} ${day !== today && !daysWithWorkouts.has(day) ? 'is-empty-day' : ''}`}
-                      onClick={() => selectWeekday(day)}
-                    >
-                      {day}
-                    </button>
-                  </Fragment>
-                ))}
               </div>
             )}
           </div>
@@ -2195,6 +2128,28 @@ function App({ login, onLogOut }) {
           />
         ) : (
           <main className="card-list">
+            {!serverDown && (
+              <WeekRow
+                days={weekdays.map((day, index) => {
+                  const iso = addDaysISO(weekStartISO, index)
+                  // What was done that day, which may have been another day's workout.
+                  const done = workoutLog.findLast((row) => row.performed_date === iso)
+                  const isDoneLater = !done && workoutLog.some(
+                    (row) => row.scheduled_date === iso && row.performed_date > iso,
+                  )
+                  return {
+                    day,
+                    isToday: day === today,
+                    isDoneLater,
+                    hasWorkout: !!done || daysWithWorkouts.has(day),
+                    cardioType: done ? done.cardio_type : dayCardioTypes.get(day),
+                    state: workoutIndicators.get(iso),
+                  }
+                })}
+                selected={historyDate && historyDate < weekStartISO ? null : selectedDay}
+                onSelect={selectWeekday}
+              />
+            )}
             {!homeBannerMinimized && (
               <HomeBanner
                 messages={homeBannerMessages}
@@ -2220,17 +2175,17 @@ function App({ login, onLogOut }) {
               </>
             ) : (
               <>
-            {canViewRecordedWorkout && (
-              <button type="button" className="view-current-plan-btn" onClick={viewRecordedWorkout}>
-                View {formatRecordedWorkoutDate(selectedOccurrenceISO)}
-              </button>
-            )}
             {homeBannerMinimized && (
               <HomeBanner
                 messages={homeBannerMessages}
                 minimized={homeBannerMinimized}
                 onMinimize={() => setHomeBannerMinimized(true)}
               />
+            )}
+            {canViewRecordedWorkout && (
+              <button type="button" className="view-current-plan-btn" onClick={viewRecordedWorkout}>
+                View {formatRecordedWorkoutDate(selectedOccurrenceISO)}
+              </button>
             )}
             {loading && <p className="loading-message">Loading exercises...</p>}
             {!loading && serverDown && (
@@ -2397,13 +2352,6 @@ function App({ login, onLogOut }) {
           </main>
         )}
       </div>
-
-      {view !== 'editPlan' && (
-      <footer className="page-footer">
-        <span>{APP_VERSION}</span>
-      </footer>
-      )}
-
 
       {logSessionOpen && effectiveDayCardioType && (
         <LogSessionSheet

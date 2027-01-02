@@ -23,12 +23,9 @@ const EDGE_FADE_MAX_PX = 40
 // clickable-to-restore. Swipe mirrors WorkoutCard's own swipe-to-complete
 // gesture (capture-on-horizontal-intent, threshold with a snap nudge).
 //
-// `minimized`/`onMinimize` are controlled by the caller, not local state —
-// App.jsx needs to know when this happens so it can move this component to
-// a different spot in the page (the full banner sits above the "View
-// <date>" recorded-workout link; minimized, it moves below it instead).
-// That reordering is only meaningful at the App.jsx level, since only the
-// parent controls where among its other children this one renders.
+// `minimized`/`onMinimize` are controlled by the caller, not local state:
+// App.jsx shows the full banner above everything on the homescreen but the
+// week, and the minimized line only with the current plan, not in history.
 function HomeBanner({ messages, minimized, onMinimize }) {
   const [expanded, setExpanded] = useState(false)
   const [dragX, setDragX] = useState(0)
