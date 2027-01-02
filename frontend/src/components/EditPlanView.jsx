@@ -4,6 +4,7 @@ import { DndContext, DragOverlay, PointerSensor, closestCenter, useDraggable, us
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { API_BASE } from '../apiBase'
+import { formatDuration } from '../formatDuration'
 import { apiFetch } from '../apiFetch'
 import DumbbellIcon from './icons/DumbbellIcon'
 import MachineIcon from './icons/MachineIcon'
@@ -113,13 +114,6 @@ function formatMinutes(total) {
   const h = Math.floor(total / 60)
   const m = total % 60
   return m > 0 ? `${h} hr ${m} min` : `${h} hr`
-}
-
-function formatDuration(seconds) {
-  if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return s > 0 ? `${m}m ${s}s` : `${m}m`
 }
 
 const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/

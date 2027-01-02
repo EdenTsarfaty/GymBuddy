@@ -5,14 +5,13 @@ import { cardioIconFor } from './icons/cardioIcons'
 const STATE_LABEL = {
   green: 'completed',
   turquoise: 'cardio completed',
-  orange: 'missed, can still be done',
+  orange: 'workout moved to a later day',
   red: 'missed',
   purple: 'protected by Streak Freeze',
 }
 
-function dayLabel({ day, isToday, hasWorkout, isDoneLater, state }) {
-  const stateLabel = isDoneLater ? 'done on a later day' : STATE_LABEL[state]
-  return [day, isToday && 'today', !hasWorkout && 'rest day', stateLabel].filter(Boolean).join(', ')
+function dayLabel({ day, isToday, hasWorkout, state }) {
+  return [day, isToday && 'today', !hasWorkout && 'rest day', STATE_LABEL[state]].filter(Boolean).join(', ')
 }
 
 // This week's days on the homescreen. `selected` is null while a day from
@@ -21,9 +20,10 @@ function WeekRow({ days, selected, onSelect }) {
   return (
     <nav className="week-row" aria-label="Week">
       {days.map((item) => {
-        const { day, isToday, hasWorkout, isDoneLater, cardioType, state } = item
-        // A workout done late has its icon on the day it was done instead.
-        const showIcon = hasWorkout && !isDoneLater
+        const { day, isToday, hasWorkout, cardioType, state } = item
+        // A late workout has its icon on the day it was done, or on today while
+        // it can still be done.
+        const showIcon = hasWorkout && state !== 'orange'
         const Icon = cardioType ? cardioIconFor(cardioType) : DumbbellIcon
         return (
           <button

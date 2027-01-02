@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { API_BASE } from '../apiBase'
+import { formatDuration } from '../formatDuration'
 import { useFittedTitle } from '../useFittedTitle'
 import LottiePlayer from './LottiePlayer'
 import MuscleDiagram from './MuscleDiagram'
@@ -163,13 +164,6 @@ function durationStepFor(seconds) {
 function formatMuscleName(slug) {
   const spaced = slug.replace(/-/g, ' ')
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
-
-function formatDuration(seconds) {
-  if (seconds < 60) return `${seconds}s`
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return s > 0 ? `${m}m ${s}s` : `${m}m`
 }
 
 function WorkoutCard({ exercise, sets, reps, weight, duration, description, bullets, adjustments = [], videoId, category, photo, muscles = [], sex, isOffline, pendingFields = [], initiallyExpanded = false, onSave, onSwap, onChat, onOpenTimer, completed = false, onToggleComplete, cascadeToken = 0, cascadeIndex = 0, isReverting = false }) {
@@ -494,7 +488,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
               block for any position:absolute descendant, which would hijack the
               expand-btn below (it's positioned relative to workout-card-main). */}
           <div className="workout-card-stats-inner" ref={statsRef}>
-          {!editing ? (
+          {!editing && (
             <div className="workout-card-right">
               {hasSets && (
                 <div className="stat">
@@ -520,114 +514,6 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                 </div>
               ) : null}
             </div>
-          ) : (
-            <div className="workout-card-edit">
-              {hasSets && (
-                <div className="edit-field">
-                  <span className="stat-label">Sets</span>
-                  <div className="sets-stepper">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftSets((current) => Math.max(MIN_SETS, current - 1))}
-                      aria-label="Decrease sets"
-                    >
-                      <ChevronDownIcon size={14} />
-                    </button>
-                    <span className="stepper-value">{draftSets}</span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftSets((current) => Math.min(MAX_SETS, current + 1))}
-                      aria-label="Increase sets"
-                    >
-                      <ChevronUpIcon size={14} />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {!hasDuration && (
-                <div className="edit-field">
-                  <span className="stat-label">Reps</span>
-                  <div className="sets-stepper">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftReps((current) => Math.max(MIN_REPS, current - 1))}
-                      aria-label="Decrease reps"
-                    >
-                      <ChevronDownIcon size={14} />
-                    </button>
-                    <span className="stepper-value">{draftReps}</span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftReps((current) => Math.min(MAX_REPS, current + 1))}
-                      aria-label="Increase reps"
-                    >
-                      <ChevronUpIcon size={14} />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {hasDuration ? (
-                <div className="edit-field">
-                  <span className="stat-label">Duration</span>
-                  <div className="sets-stepper">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftDuration((v) => Math.max(MIN_DURATION, v - durationStepFor(v)))}
-                      aria-label="Decrease duration"
-                    >
-                      <ChevronDownIcon size={14} />
-                    </button>
-                    <span className="stepper-value stepper-value-duration">{formatDuration(draftDuration)}</span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => setDraftDuration((v) => Math.min(MAX_DURATION, v + durationStepFor(v)))}
-                      aria-label="Increase duration"
-                    >
-                      <ChevronUpIcon size={14} />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="edit-field">
-                  <span className="stat-label">Weight <span className="stat-label-arrow">↔</span></span>
-                  <div
-                    className="weight-picker"
-                    onPointerDown={handleWeightPointerDown}
-                    onPointerMove={handleWeightPointerMove}
-                    onPointerUp={handleWeightPointerUp}
-                    onPointerCancel={handleWeightPointerUp}
-                  >
-                    <div
-                      className={`weight-picker-track ${isDraggingWeight ? 'is-dragging' : ''}`}
-                      style={{ transform: `translateX(${weightDragPx}px)` }}
-                    >
-                      <span className="weight-picker-num">{Math.max(MIN_WEIGHT, draftWeight - 1)}</span>
-                      <span className="weight-picker-num current">{draftWeight}</span>
-                      <span className="weight-picker-num">{Math.min(MAX_WEIGHT, draftWeight + 1)}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="edit-confirm-actions">
-                <button
-                  type="button"
-                  className="icon-btn confirm-btn"
-                  onClick={confirmEditing}
-                  aria-label="Save changes"
-                >
-                  <CheckIcon size={16} />
-                </button>
-              </div>
-            </div>
           )}
           </div>
 
@@ -645,6 +531,105 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
         </div>
         </div>
       </div>
+
+      {editing && (
+        <div className="workout-card-edit">
+          {hasSets && (
+            <div className="edit-field">
+              <span className="stat-label">Sets</span>
+              <div className="sets-stepper">
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftSets((current) => Math.max(MIN_SETS, current - 1))}
+                  aria-label="Decrease sets"
+                >
+                  <ChevronDownIcon size={14} />
+                </button>
+                <span className="stepper-value">{draftSets}</span>
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftSets((current) => Math.min(MAX_SETS, current + 1))}
+                  aria-label="Increase sets"
+                >
+                  <ChevronUpIcon size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!hasDuration && (
+            <div className="edit-field">
+              <span className="stat-label">Reps</span>
+              <div className="sets-stepper">
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftReps((current) => Math.max(MIN_REPS, current - 1))}
+                  aria-label="Decrease reps"
+                >
+                  <ChevronDownIcon size={14} />
+                </button>
+                <span className="stepper-value">{draftReps}</span>
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftReps((current) => Math.min(MAX_REPS, current + 1))}
+                  aria-label="Increase reps"
+                >
+                  <ChevronUpIcon size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {hasDuration ? (
+            <div className="edit-field">
+              <span className="stat-label">Duration</span>
+              <div className="sets-stepper">
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftDuration((v) => Math.max(MIN_DURATION, v - durationStepFor(v)))}
+                  aria-label="Decrease duration"
+                >
+                  <ChevronDownIcon size={14} />
+                </button>
+                <span className="stepper-value stepper-value-duration">{formatDuration(draftDuration)}</span>
+                <button
+                  type="button"
+                  className="stepper-btn"
+                  onClick={() => setDraftDuration((v) => Math.min(MAX_DURATION, v + durationStepFor(v)))}
+                  aria-label="Increase duration"
+                >
+                  <ChevronUpIcon size={14} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="edit-field">
+              <span className="stat-label">Weight <span className="stat-label-arrow">↔</span></span>
+              <div
+                className="weight-picker"
+                onPointerDown={handleWeightPointerDown}
+                onPointerMove={handleWeightPointerMove}
+                onPointerUp={handleWeightPointerUp}
+                onPointerCancel={handleWeightPointerUp}
+              >
+                <div
+                  className={`weight-picker-track ${isDraggingWeight ? 'is-dragging' : ''}`}
+                  style={{ transform: `translateX(${weightDragPx}px)` }}
+                >
+                  <span className="weight-picker-num">{Math.max(MIN_WEIGHT, draftWeight - 1)}</span>
+                  <span className="weight-picker-num current">{draftWeight}</span>
+                  <span className="weight-picker-num">{Math.min(MAX_WEIGHT, draftWeight + 1)}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className={`details-collapse ${expanded ? 'is-open' : ''}`}>
         <div className="details-collapse-inner" inert={!expanded}>
@@ -733,14 +718,24 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                   <PencilIcon size={16} />
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="icon-btn cancel-btn"
-                  onClick={cancelEditing}
-                  aria-label="Cancel editing"
-                >
-                  <CircleSlashIcon size={16} />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="icon-btn confirm-btn"
+                    onClick={confirmEditing}
+                    aria-label="Save changes"
+                  >
+                    <CheckIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn cancel-btn"
+                    onClick={cancelEditing}
+                    aria-label="Cancel editing"
+                  >
+                    <CircleSlashIcon size={16} />
+                  </button>
+                </>
               )}
               {editing ? (
                 <button
@@ -781,12 +776,12 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                   >
                     <MuscleIcon size={22} />
                   </button>
-                  {hasDuration && (
+                  {hasDuration && onOpenTimer && (
                     <button
                       type="button"
                       className="icon-btn"
                       aria-label="Open timer"
-                      onClick={() => onOpenTimer?.()}
+                      onClick={onOpenTimer}
                     >
                       <StopwatchIcon size={16} />
                     </button>

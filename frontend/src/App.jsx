@@ -32,6 +32,7 @@ import ResetIcon from './components/icons/ResetIcon'
 import { cardioIconFor } from './components/icons/cardioIcons'
 import HomeBanner from './components/HomeBanner'
 import WeekRow from './components/WeekRow'
+import PlayView from './components/PlayView'
 import LogSessionSheet from './components/LogSessionSheet'
 import { apiFetch, isSavedCopy } from './apiFetch'
 import { checkServer, setServerReachable } from './serverStatus'
@@ -1578,6 +1579,53 @@ function App({ login, onLogOut }) {
       el.pause()
     }
   }, [logoSparksActive])
+  const isLivePlan = !historyDate && selectedDay === today
+  const doneCount = exercises.filter((item) => completedExerciseIds.has(item.id)).length
+  // Play mode: the exercise picked from its lists, if any, and those put off
+  // with "Do later", which only count for the workout they were put off in.
+  const [playPickedId, setPlayPickedId] = useState(null)
+  const [playLater, setPlayLater] = useState({ date: null, ids: [] })
+  const playLaterIds = playLater.date === liveScheduledDate ? playLater.ids : []
+  const isUndone = (id) => !completedExerciseIds.has(id)
+  const playItem = exercises.find((item) => item.id === playPickedId)
+    ?? exercises.find((item) => isUndone(item.id) && !playLaterIds.includes(item.id))
+    ?? exercises.find((item) => item.id === playLaterIds.find(isUndone))
+    ?? exercises.find((item) => isUndone(item.id))
+  // Also when there's nothing left to play, such as when the day changes.
+  const isPlayOver = !isLivePlan || doneCount === exercises.length
+  // The view a chat or timer was opened from, to go back to.
+  const returnViewRef = useRef('home')
+
+  function openPlay() {
+    setPlayPickedId(null)
+    setView('play')
+    window.scrollTo(0, 0)
+    window.history.pushState({ view: 'play' }, '')
+  }
+
+  function pickInPlay(id) {
+    setPlayPickedId(id)
+    setPlayLater({ date: liveScheduledDate, ids: playLaterIds.filter((otherId) => otherId !== id) })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function doLaterInPlay(id) {
+    setPlayPickedId(null)
+    setPlayLater({ date: liveScheduledDate, ids: [...playLaterIds.filter((otherId) => otherId !== id), id] })
+  }
+
+  // On to the next exercise, but the last one stays until Play mode closes.
+  function moveOnInPlay(id) {
+    setPlayPickedId(doneCount >= exercises.length - 1 ? id : null)
+  }
+
+  // Leaves Play mode once the last card's swipe has been seen.
+  useEffect(() => {
+    if (view !== 'play' || !isPlayOver) return
+    const timeout = setTimeout(() => window.history.back(), 350)
+    return () => clearTimeout(timeout)
+  }, [view, isPlayOver])
+
   const [chatExercise, setChatExercise] = useState(null)
   const [chatReturnExerciseId, setChatReturnExerciseId] = useState(null)
   const chatScrollYRef = useRef(0)
@@ -1587,6 +1635,7 @@ function App({ login, onLogOut }) {
 
   function openChat(exercise) {
     chatScrollYRef.current = window.scrollY
+    returnViewRef.current = view
     setChatExercise(exercise)
     setView('chat')
     window.history.pushState({ view: 'chat' }, '')
@@ -1594,18 +1643,19 @@ function App({ login, onLogOut }) {
 
   function closeChat() {
     setChatReturnExerciseId(chatExercise?.id ?? null)
-    setView('home')
+    setView(returnViewRef.current)
     setChatExercise(null)
   }
 
   useEffect(() => {
-    if (view !== 'home' || chatReturnExerciseId == null) return
+    if (view !== returnViewRef.current || chatReturnExerciseId == null) return
     window.scrollTo(0, chatScrollYRef.current)
     setChatReturnExerciseId(null)
   }, [view, chatReturnExerciseId])
 
   function openTimer(exercise) {
     timerScrollYRef.current = window.scrollY
+    returnViewRef.current = view
     setTimerExercise(exercise)
     setView('timer')
     window.history.pushState({ view: 'timer' }, '')
@@ -1613,12 +1663,12 @@ function App({ login, onLogOut }) {
 
   function closeTimer() {
     setTimerReturnExerciseId(timerExercise?.id ?? null)
-    setView('home')
+    setView(returnViewRef.current)
     setTimerExercise(null)
   }
 
   useEffect(() => {
-    if (view !== 'home' || timerReturnExerciseId == null) return
+    if (view !== returnViewRef.current || timerReturnExerciseId == null) return
     window.scrollTo(0, timerScrollYRef.current)
     setTimerReturnExerciseId(null)
   }, [view, timerReturnExerciseId])
@@ -1631,6 +1681,7 @@ function App({ login, onLogOut }) {
     function handlePopState() {
       if (view === 'chat') closeChat()
       else if (view === 'timer') closeTimer()
+      else if (view === 'play') setView('home')
       else if (view === 'settings') closeSettings()
     }
     window.addEventListener('popstate', handlePopState)
@@ -1750,8 +1801,71 @@ function App({ login, onLogOut }) {
     }
   }
 
+  const musicPicker = musicProvider !== 'none' && (
+    <div className="music-provider-picker">
+      <button
+        type="button"
+        ref={musicButtonRef}
+        className={`music-provider-btn ${musicPanelOpen ? 'is-active' : ''}`}
+        onClick={toggleMusicPanel}
+        onPointerDown={handleMusicPointerDown}
+        onPointerUp={cancelMusicLongPress}
+        onPointerLeave={cancelMusicLongPress}
+        onPointerCancel={cancelMusicLongPress}
+        onContextMenu={(e) => e.preventDefault()}
+        aria-label="Music provider"
+        aria-expanded={musicPanelOpen}
+      >
+        <MusicProviderIcon provider={musicProvider} size={28} />
+      </button>
+
+      {musicPanelOpen && (
+        <MusicProviderPanel
+          userId={currentUser?.id}
+          provider={musicProvider}
+          panelRef={musicPanelElRef}
+          anchorRef={musicButtonRef}
+          boundsRef={pageRef}
+          removeMode={musicPanelRemoveMode}
+          isOffline={isOffline}
+        />
+      )}
+    </div>
+  )
+
+  function renderWorkoutCard(item, extraProps) {
+    return (
+      <WorkoutCard
+        key={item.id}
+        exercise={item.name}
+        sets={item.sets}
+        reps={item.reps}
+        weight={item.weight}
+        description={item.description}
+        bullets={item.bullets}
+        adjustments={item.adjustments}
+        videoId={item.video_id}
+        duration={item.duration}
+        category={item.category}
+        photo={item.photo}
+        muscles={item.muscles}
+        sex={userSex}
+        isOffline={isOffline}
+        pendingFields={pendingFieldsFor(item.id)}
+        onSave={(updates, changedFields) => updateExercise(item.id, updates, changedFields)}
+        onSwap={(reason, otherText) => swapExercise(item.id, reason, otherText)}
+        onChat={() => openChat(item)}
+        onOpenTimer={() => openTimer(item)}
+        completed={completedExerciseIds.has(item.id)}
+        onToggleComplete={() => toggleCompleted(item.id)}
+        isReverting={justRevertedIds.has(item.id)}
+        {...extraProps}
+      />
+    )
+  }
+
   return (
-    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''}`} ref={pageRef}>
+    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''} ${view === 'play' ? 'is-play' : ''}`} ref={pageRef}>
       {logoSparksActive && (
         // Nyan cat's prelude — replicates less/nyan-sparks.less's own
         // technique (layered gradient dashes forming a pixel sparkle,
@@ -1800,8 +1914,8 @@ function App({ login, onLogOut }) {
         preload="none"
       />
       {view !== 'editPlan' && (
-      <header className={`page-header ${['chat', 'timer', 'workoutProfile', 'settings'].includes(view) ? '' : 'is-home'}`}>
-        {view === 'chat' || view === 'timer' || view === 'workoutProfile' ? (
+      <header className={`page-header ${['chat', 'timer', 'play', 'workoutProfile', 'settings'].includes(view) ? '' : 'is-home'}`}>
+        {['chat', 'timer', 'play', 'workoutProfile'].includes(view) ? (
           <>
             <button
               type="button"
@@ -1813,9 +1927,12 @@ function App({ login, onLogOut }) {
             </button>
             <div className="plan-picker">
               <span className="today is-static">
-                {view === 'timer' ? timerExercise?.name : view === 'workoutProfile' ? 'User Workout Profile' : chatExercise?.name}
+                {view === 'play'
+                  ? dayTitles.get(effectiveDay) || effectiveDay
+                  : view === 'timer' ? timerExercise?.name : view === 'workoutProfile' ? 'User Workout Profile' : chatExercise?.name}
               </span>
             </div>
+            {view === 'play' && <div className="header-actions">{musicPicker}</div>}
           </>
         ) : (
           <>
@@ -1981,37 +2098,7 @@ function App({ login, onLogOut }) {
         )}
 
         <div className="header-actions">
-          {view !== 'settings' && musicProvider !== 'none' && (
-            <div className="music-provider-picker">
-              <button
-                type="button"
-                ref={musicButtonRef}
-                className={`music-provider-btn ${musicPanelOpen ? 'is-active' : ''}`}
-                onClick={toggleMusicPanel}
-                onPointerDown={handleMusicPointerDown}
-                onPointerUp={cancelMusicLongPress}
-                onPointerLeave={cancelMusicLongPress}
-                onPointerCancel={cancelMusicLongPress}
-                onContextMenu={(e) => e.preventDefault()}
-                aria-label="Music provider"
-                aria-expanded={musicPanelOpen}
-              >
-                <MusicProviderIcon provider={musicProvider} size={28} />
-              </button>
-
-              {musicPanelOpen && (
-                <MusicProviderPanel
-                  userId={currentUser?.id}
-                  provider={musicProvider}
-                  panelRef={musicPanelElRef}
-                  anchorRef={musicButtonRef}
-                  boundsRef={pageRef}
-                  removeMode={musicPanelRemoveMode}
-                  isOffline={isOffline}
-                />
-              )}
-            </div>
-          )}
+          {view !== 'settings' && musicPicker}
           {view !== 'settings' && (
             <div
               className={`streak-badge ${streak.current_streak > 0 && streak.current_streak === streak.longest_streak ? '' : 'is-inactive'}`}
@@ -2054,11 +2141,34 @@ function App({ login, onLogOut }) {
       <div key={view} className="view-content">
         {view === 'chat' ? (
           <ChatView exercise={chatExercise} isOffline={isOffline} onExerciseUpdated={updateExerciseFromChat} />
+        ) : view === 'play' ? (
+          <PlayView
+            isOffline={isOffline}
+            items={exercises}
+            completedIds={completedExerciseIds}
+            laterIds={playLaterIds}
+            current={playItem}
+            onPick={pickInPlay}
+            onLater={doLaterInPlay}
+            onOpenTimer={openTimer}
+            renderCard={(item, swipeToken) => renderWorkoutCard(item, {
+              initiallyExpanded: true,
+              cascadeToken: swipeToken,
+              // Play mode has its own Timer button until the exercise is done.
+              ...(!completedExerciseIds.has(item.id) && { onOpenTimer: undefined }),
+              onToggleComplete: () => {
+                if (completedExerciseIds.has(item.id)) setPlayPickedId(item.id)
+                else moveOnInPlay(item.id)
+                toggleCompleted(item.id)
+              },
+            })}
+          />
         ) : view === 'timer' ? (
           <TimerView
             exercise={timerExercise}
             onComplete={() => {
               markCompleted(timerExercise.id)
+              moveOnInPlay(timerExercise.id)
               window.history.back()
             }}
           />
@@ -2134,15 +2244,13 @@ function App({ login, onLogOut }) {
                   const iso = addDaysISO(weekStartISO, index)
                   // What was done that day, which may have been another day's workout.
                   const done = workoutLog.findLast((row) => row.performed_date === iso)
-                  const isDoneLater = !done && workoutLog.some(
-                    (row) => row.scheduled_date === iso && row.performed_date > iso,
-                  )
+                  // Today also stands for the missed workout it offers to catch up on.
+                  const planDay = day === today && catchUpWeekday ? catchUpWeekday : day
                   return {
                     day,
                     isToday: day === today,
-                    isDoneLater,
-                    hasWorkout: !!done || daysWithWorkouts.has(day),
-                    cardioType: done ? done.cardio_type : dayCardioTypes.get(day),
+                    hasWorkout: !!done || daysWithWorkouts.has(planDay),
+                    cardioType: done ? done.cardio_type : dayCardioTypes.get(planDay),
                     state: workoutIndicators.get(iso),
                   }
                 })}
@@ -2181,6 +2289,15 @@ function App({ login, onLogOut }) {
                 minimized={homeBannerMinimized}
                 onMinimize={() => setHomeBannerMinimized(true)}
               />
+            )}
+            {!loading && !serverDown && !showFreezeScreen && !error && !effectiveDayCardioType && !isPlayOver && (
+              <div className="start-row">
+                <span>{doneCount > 0 ? `${doneCount} of ${exercises.length} done` : `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}`}</span>
+                <button type="button" className="complete-workout-btn start-btn" onClick={openPlay}>
+                  <PlayIcon size={14} />
+                  {doneCount > 0 ? 'Continue' : 'Play'}
+                </button>
+              </div>
             )}
             {canViewRecordedWorkout && (
               <button type="button" className="view-current-plan-btn" onClick={viewRecordedWorkout}>
@@ -2276,36 +2393,11 @@ function App({ login, onLogOut }) {
               !serverDown &&
               !showFreezeScreen &&
               !error &&
-              exercises.map((item, index) => (
-                <WorkoutCard
-                  key={item.id}
-                  exercise={item.name}
-                  sets={item.sets}
-                  reps={item.reps}
-                  weight={item.weight}
-                  description={item.description}
-                  bullets={item.bullets}
-                  adjustments={item.adjustments}
-                  videoId={item.video_id}
-                  duration={item.duration}
-                  category={item.category}
-                  photo={item.photo}
-                  muscles={item.muscles}
-                  sex={userSex}
-                  isOffline={isOffline}
-                  pendingFields={pendingFieldsFor(item.id)}
-                  initiallyExpanded={item.id === chatReturnExerciseId}
-                  onSave={(updates, changedFields) => updateExercise(item.id, updates, changedFields)}
-                  onSwap={(reason, otherText) => swapExercise(item.id, reason, otherText)}
-                  onChat={() => openChat(item)}
-                  onOpenTimer={() => openTimer(item)}
-                  completed={completedExerciseIds.has(item.id)}
-                  onToggleComplete={() => toggleCompleted(item.id)}
-                  isReverting={justRevertedIds.has(item.id)}
-                  cascadeToken={cascadeToken}
-                  cascadeIndex={index}
-                />
-              ))}
+              exercises.map((item, index) => renderWorkoutCard(item, {
+                initiallyExpanded: item.id === chatReturnExerciseId,
+                cascadeToken,
+                cascadeIndex: index,
+              }))}
             {!loading && !serverDown && !showFreezeScreen && !error && exercises.length > 0 && (() => {
               // On a cardio day "everything" includes the cardio entry above, not
               // just the stretches listed here.
