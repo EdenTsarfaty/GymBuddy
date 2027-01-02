@@ -14,12 +14,14 @@ function fitsInTwoLines(title) {
 }
 
 function fit(title) {
-  // An opened card with a photo has its own layout and size.
-  if (title.closest('.is-stacked')) return
+  // Some opened cards have a size of their own, which --title-size doesn't change.
+  title.style.setProperty('--title-size', `${MIN_SIZE}px`)
+  const smallest = getComputedStyle(title).fontSize
+  title.style.setProperty('--title-size', `${MAX_SIZE}px`)
+  if (getComputedStyle(title).fontSize === smallest) return
   // Otherwise a word that's too wide is split instead of counting as not fitting.
   title.style.overflowWrap = 'normal'
   let size = MAX_SIZE
-  title.style.setProperty('--title-size', `${size}px`)
   while (size > MIN_SIZE && !fitsInTwoLines(title)) {
     size -= 1
     title.style.setProperty('--title-size', `${size}px`)

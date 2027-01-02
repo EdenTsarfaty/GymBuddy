@@ -5,34 +5,20 @@ import { formatDuration } from '../formatDuration'
 import { useFittedTitle } from '../useFittedTitle'
 import LottiePlayer from './LottiePlayer'
 import MuscleDiagram from './MuscleDiagram'
+import { CATEGORY_META } from './icons/categoryMeta'
 import ChatIcon from './icons/ChatIcon'
 import CheckIcon from './icons/CheckIcon'
 import ChevronDownIcon from './icons/ChevronDownIcon'
 import ChevronUpIcon from './icons/ChevronUpIcon'
 import CircleSlashIcon from './icons/CircleSlashIcon'
-import DumbbellIcon from './icons/DumbbellIcon'
-import MachineIcon from './icons/MachineIcon'
 import PencilIcon from './icons/PencilIcon'
-import StretchIcon from './icons/StretchIcon'
 import SwapIcon from './icons/SwapIcon'
-import TreadmillIcon from './icons/TreadmillIcon'
-import PlankIcon from './icons/PlankIcon'
 import YouTubeIcon from './icons/YouTubeIcon'
 import MuscleIcon from './icons/MuscleIcon'
 import StopwatchIcon from './icons/StopwatchIcon'
 import CompleteIcon from './icons/CompleteIcon'
 import UncompleteIcon from './icons/UncompleteIcon'
 import XIcon from './icons/XIcon'
-
-const CATEGORY_META = {
-  free_weight:  { label: 'Free weight',  Icon: DumbbellIcon },
-  machine:      { label: 'Machine',      Icon: MachineIcon },
-  body_weight:  { label: 'Body weight',  Icon: PlankIcon },
-  warm_up:      { label: 'Warm up',      Icon: TreadmillIcon },
-  stretch:      { label: 'Stretch',      Icon: StretchIcon },
-}
-
-
 
 const SWAP_REASONS = [
   { id: 'hurts', label: 'This exercise hurts' },
@@ -209,7 +195,10 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
   const statsRef = useRef(null)
   const statsFlipRectRef = useRef(null)
   const [editing, setEditing] = useState(false)
-  const titleRef = useFittedTitle([exercise, sets, reps, weight, duration, editing, !!photoUrl && !photoFailed].join('|'))
+  const hasPhoto = !!photoUrl && !photoFailed
+  // With a photo, opening and closing is only measured once the photo is done
+  // changing size (see useFittedTitle).
+  const titleRef = useFittedTitle([exercise, sets, reps, weight, duration, editing, hasPhoto, expanded && !hasPhoto].join('|'))
   const [swapOpen, setSwapOpen] = useState(false)
   const [draftSets, setDraftSets] = useState(sets)
   const [draftReps, setDraftReps] = useState(reps ?? MIN_REPS)
@@ -355,7 +344,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
   }
 
   function handleSwipePointerDown(e) {
-    if (editing) return
+    if (editing || !onToggleComplete) return
     // Not captured yet — just watching. Capturing immediately would retarget the
     // click event to this wrapper on every plain tap (e.g. the expand button),
     // since that's how setPointerCapture works, silently swallowing the click.
@@ -427,7 +416,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
   // cascading wave. Skips cards already completed (nothing to animate, and
   // onToggleComplete would incorrectly un-complete them).
   useEffect(() => {
-    if (!cascadeToken || completed) return
+    if (!cascadeToken || completed || !onToggleComplete) return
 
     let holdTimer
     const startTimer = setTimeout(() => {
@@ -461,7 +450,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
         {completed ? <UncompleteIcon size={28} /> : <CompleteIcon size={28} />}
       </div>
       <div
-        className={`workout-card ${completed ? 'is-completed' : ''} ${isSwiping ? 'is-dragging' : ''} ${isReverting ? 'is-reverting' : ''}`}
+        className={`workout-card ${expanded ? 'is-open' : ''} ${completed ? 'is-completed' : ''} ${isSwiping ? 'is-dragging' : ''} ${isReverting ? 'is-reverting' : ''}`}
         style={{ '--drag-x': `${dragPx}px` }}
       >
       <div className={`workout-card-main ${photoUrl && !photoFailed ? 'has-photo' : ''} ${photoExpandActive ? 'is-photo-expanded' : ''}`}>
@@ -702,7 +691,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
             </div>
 
             <div className="workout-card-actions">
-              {!editing && (
+              {!editing && onToggleComplete && (
                 <button
                   type="button"
                   className={`icon-btn complete-toggle-btn ${completed ? 'is-active' : ''}`}
@@ -711,11 +700,13 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                   onClick={triggerSwipeComplete}
                 >
                   {completed ? <UncompleteIcon size={16} /> : <CompleteIcon size={16} />}
+                  <span className="action-label">{completed ? 'Uncomplete' : 'Complete'}</span>
                 </button>
               )}
               {!editing ? (
                 <button type="button" className="icon-btn" onClick={startEditing} aria-label="Edit exercise">
                   <PencilIcon size={16} />
+                  <span className="action-label">Edit</span>
                 </button>
               ) : (
                 <>
@@ -726,6 +717,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                     aria-label="Save changes"
                   >
                     <CheckIcon size={16} />
+                    <span className="action-label">Save</span>
                   </button>
                   <button
                     type="button"
@@ -734,6 +726,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                     aria-label="Cancel editing"
                   >
                     <CircleSlashIcon size={16} />
+                    <span className="action-label">Cancel</span>
                   </button>
                 </>
               )}
@@ -747,6 +740,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                   onClick={() => setSwapOpen(true)}
                 >
                   <SwapIcon size={16} />
+                  <span className="action-label">Swap</span>
                 </button>
               ) : (
                 <>
@@ -757,6 +751,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                     onClick={() => onChat?.()}
                   >
                     <ChatIcon size={16} />
+                    <span className="action-label">Chat</span>
                   </button>
                   <button
                     type="button"
@@ -766,6 +761,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                     onClick={() => videoId && window.open(`https://www.youtube.com/watch?v=${videoId}`, '_blank')}
                   >
                     <YouTubeIcon size={16} />
+                    <span className="action-label">Video</span>
                   </button>
                   <button
                     type="button"
@@ -784,6 +780,7 @@ function WorkoutCard({ exercise, sets, reps, weight, duration, description, bull
                       onClick={onOpenTimer}
                     >
                       <StopwatchIcon size={16} />
+                      <span className="action-label">Timer</span>
                     </button>
                   )}
                 </>

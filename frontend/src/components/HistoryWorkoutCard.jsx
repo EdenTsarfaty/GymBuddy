@@ -1,21 +1,9 @@
 import { useState } from 'react'
 import { useFittedTitle } from '../useFittedTitle'
+import { CATEGORY_META } from './icons/categoryMeta'
 import CompleteIcon from './icons/CompleteIcon'
 import CircleSlashIcon from './icons/CircleSlashIcon'
 import ChevronDownIcon from './icons/ChevronDownIcon'
-import DumbbellIcon from './icons/DumbbellIcon'
-import MachineIcon from './icons/MachineIcon'
-import PlankIcon from './icons/PlankIcon'
-import TreadmillIcon from './icons/TreadmillIcon'
-import StretchIcon from './icons/StretchIcon'
-
-const CATEGORY_META = {
-  free_weight:  { label: 'Free weight',  Icon: DumbbellIcon },
-  machine:      { label: 'Machine',      Icon: MachineIcon },
-  body_weight:  { label: 'Body weight',  Icon: PlankIcon },
-  warm_up:      { label: 'Warm up',      Icon: TreadmillIcon },
-  stretch:      { label: 'Stretch',      Icon: StretchIcon },
-}
 
 function formatDuration(seconds) {
   if (seconds < 60) return `${seconds}s`

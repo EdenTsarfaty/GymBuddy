@@ -1,0 +1,828 @@
+/* The desktop layout of the homescreen and Play mode. Everything here only
+   applies from 1180px: useIsWide.js sets the class. Narrower windows keep the
+   phone layout, as Play mode's card wouldn't fit beside its list. */
+html.is-wide {
+  .page.is-home,
+  .page.is-play {
+    width: 1280px;
+    margin-left: max(0px, calc(50vw - 640px));
+    padding: 24px 40px;
+  }
+
+  /* Top row */
+  .page.is-home .page-header {
+    height: auto;
+    min-height: 64px;
+    margin: 4px 0 22px;
+  }
+
+  .page.is-home .today-main {
+    font-size: 36px;
+    line-height: 40px;
+  }
+
+  .page.is-home .today-subtitle {
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  .page.is-home .header-actions {
+    gap: 20px;
+  }
+
+  .user-menu {
+    position: relative;
+    margin-left: 4px;
+  }
+
+  .user-menu-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 16px 0 4px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-h);
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+
+  .user-menu-btn:not(:disabled) {
+    cursor: pointer;
+  }
+
+  .user-menu-btn:not(:disabled):hover,
+  .user-menu-btn[aria-expanded='true'] {
+    border-color: var(--accent);
+  }
+
+  .user-menu .user-card-picture {
+    width: 36px;
+    height: 36px;
+  }
+
+  .user-menu-name {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .user-menu-panel {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 8px);
+    right: 0;
+    min-width: 100%;
+    padding: 4px;
+    background: var(--card-bg);
+    border: 1.5px solid var(--accent);
+    border-radius: 12px;
+    box-shadow: var(--shadow-menu);
+  }
+
+  .user-menu-panel button {
+    width: 100%;
+    min-height: 40px;
+    padding: 0 14px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--text-h);
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .user-menu-panel button:hover:not(:disabled) {
+    background: var(--chip-bg);
+  }
+
+  .user-menu-panel button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  /* Two sides */
+  .home {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+
+  .home-rail {
+    display: grid;
+    gap: 22px;
+    padding-top: 2px;
+  }
+
+  .home-rail .home-banner-minimized {
+    margin: 0;
+  }
+
+  .home-rail .home-banner-main {
+    cursor: default;
+  }
+
+  .home-rail .home-banner-preview {
+    font-size: 15px;
+    line-height: 21px;
+  }
+
+  .day-muscles h3,
+  .music-shelf h3 {
+    margin: 0 0 10px;
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .day-muscles .muscle-diagram {
+    justify-content: flex-start;
+  }
+
+  .day-muscles .muscle-diagram svg,
+  .home .workout-card.is-open .muscle-diagram svg,
+  .play-card .muscle-diagram svg {
+    max-width: 48%;
+  }
+
+  .day-muscles path {
+    transition: fill 0.5s;
+  }
+
+  .muscle-diagram {
+    --muscle-rest: color-mix(in srgb, var(--text-muted) 34%, var(--card-bg));
+    --muscle-planned: color-mix(in srgb, var(--accent) 28%, var(--chip-bg));
+  }
+
+  &[data-theme='light'] .muscle-diagram {
+    --muscle-rest: color-mix(in srgb, var(--text-muted) 62%, var(--card-bg));
+    --muscle-planned: color-mix(in srgb, var(--accent) 50%, var(--chip-bg));
+  }
+
+  /* The library always draws the other muscles and the hair in a dark grey. */
+  .muscle-diagram path[fill='#3f3f3f'] {
+    fill: var(--muscle-rest);
+  }
+
+  /* Music links */
+  .music-shelf {
+    max-width: 300px;
+  }
+
+  .music-shelf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+    margin-bottom: 8px;
+  }
+
+  .music-shelf h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
+  .music-shelf-head button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    margin-right: -10px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  .music-shelf-head button:hover {
+    background: var(--chip-bg);
+  }
+
+  .music-shelf p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--text-muted);
+  }
+
+  .music-shelf-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 92px);
+    gap: 14px 12px;
+    align-items: start;
+  }
+
+  .music-shelf .music-link-cell {
+    align-items: flex-start;
+  }
+
+  .music-shelf .music-link-artwork {
+    display: block;
+    width: 92px;
+    height: 92px;
+  }
+
+  .music-shelf .music-link-title {
+    max-width: 92px;
+    font-size: 13px;
+    line-height: 17px;
+    text-align: left;
+  }
+
+  .music-shelf .music-link-cell.is-editing {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .music-shelf .music-link-input-label,
+  .music-shelf .music-link-error {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .music-shelf .music-link-input {
+    max-width: none;
+    height: 38px;
+    padding: 0 12px;
+    font-size: 15px;
+    text-align: left;
+  }
+
+  .music-shelf .music-link-input-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .play-rest .music-shelf {
+    margin-top: 26px;
+  }
+
+  /* Week, with the month at its end */
+  .week-row.has-month {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 0;
+  }
+
+  .week-row .month-picker {
+    position: relative;
+    display: grid;
+  }
+
+  .week-day.is-month .week-day-mark {
+    color: var(--text-h);
+    background: none;
+  }
+
+  &[data-theme='light'] .week-day.is-month:not(.is-selected) .week-day-mark {
+    color: var(--text-muted);
+  }
+
+  .week-day.is-month:hover {
+    color: var(--text-h);
+  }
+
+  .week-row .plan-menu-month {
+    left: auto;
+    right: 0;
+    z-index: 15;
+    width: 340px;
+    transform: none;
+    animation-name: plan-menu-in-left;
+  }
+
+  .week-row .month-grid-day {
+    aspect-ratio: auto;
+    height: 40px;
+  }
+
+  /* Two columns of cards, and everything else across both. An open card takes
+     the full width, and the next one moves up beside its neighbour. */
+  .home .card-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: dense;
+    align-items: start;
+    gap: 14px;
+  }
+
+  .home .card-list > :not(.workout-card-swipe, .history-card),
+  .home .card-list > .workout-card-swipe:has(.workout-card.is-open),
+  .home .card-list > .history-card:has(.details-collapse.is-open) {
+    grid-column: 1 / -1;
+  }
+
+  .home .card-list > :is(.workout-actions, .view-current-plan-btn) {
+    justify-self: center;
+  }
+
+  .home .cardio-activity-separator {
+    display: none;
+  }
+
+  /* Banner with the next exercise, or the day's cardio */
+  .strip {
+    --slant: 76px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 132px;
+    overflow: hidden;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    border-radius: 16px;
+  }
+
+  /* The card colour is as good as the page's in the light theme. */
+  &[data-theme='light'] .strip {
+    background: color-mix(in srgb, var(--border) 60%, var(--chip-bg));
+  }
+
+  .strip-block,
+  .is-timing .strip-track {
+    clip-path: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%);
+  }
+
+  .strip-block {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 132px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 20px 110px 20px 24px;
+    color: var(--bg);
+    background: var(--accent);
+  }
+
+  .strip-icon {
+    position: absolute;
+    top: -40px;
+    right: 60px;
+    opacity: 0.14;
+  }
+
+  .strip-text {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .strip-text strong {
+    font-size: 27px;
+    line-height: 31px;
+    letter-spacing: -0.3px;
+  }
+
+  .strip-amounts {
+    display: flex;
+    gap: 16px;
+    font-size: 19px;
+    line-height: 24px;
+  }
+
+  .strip-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 50px;
+    padding: 0 24px;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--accent);
+    background: var(--bg);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .strip-btn:focus-visible {
+    outline: 3px solid var(--bg);
+    outline-offset: 3px;
+  }
+
+  .strip-side {
+    display: grid;
+    justify-items: center;
+    min-width: 92px;
+    padding-right: 32px;
+    font-size: 15px;
+    line-height: 20px;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .strip-side strong {
+    font-size: 34px;
+    line-height: 38px;
+    color: var(--text-h);
+  }
+
+  .strip-side svg {
+    color: var(--accent);
+  }
+
+  .strip-track {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    align-self: stretch;
+  }
+
+  .is-timing .strip-track {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  .strip-layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 24px;
+    color: var(--text-h);
+  }
+
+  .strip-layer.is-fill {
+    color: var(--bg);
+    background: var(--accent);
+  }
+
+  .is-cardio .strip-icon {
+    top: -28px;
+    right: 84px;
+  }
+
+  .is-cardio .strip-text strong {
+    font-size: 32px;
+    line-height: 36px;
+  }
+
+  .is-cardio .strip-text .strip-time {
+    font-size: 60px;
+    line-height: 62px;
+    letter-spacing: -1px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .strip-buttons {
+    position: absolute;
+    top: 50%;
+    right: 108px;
+    display: flex;
+    gap: 10px;
+    transform: translateY(-50%);
+  }
+
+  .strip-btn.is-second {
+    color: var(--bg);
+    background: color-mix(in srgb, var(--bg) 22%, transparent);
+    box-shadow: inset 0 0 0 1.5px var(--bg);
+  }
+
+  /* The block only reaches the buttons near the end, so they stand on their own. */
+  .is-timing .strip-btn.is-second {
+    color: var(--text-h);
+    background: var(--card-bg);
+    box-shadow: none;
+  }
+
+  /* An open card: what to lift and where you feel it on the left, and how to do
+     it on the right. */
+  .home .workout-card.is-open {
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 36px;
+    min-height: 232px;
+    padding: 18px 20px;
+  }
+
+  .home .workout-card.is-open:hover {
+    transform: translateX(var(--drag-x));
+  }
+
+  .home .workout-card.is-open::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 auto 0 0;
+    width: 352px;
+    border-radius: 14px 0 0 14px;
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 52px) 100%, 0 100%);
+  }
+
+  .home .workout-card.is-open .workout-card-main {
+    position: static;
+    grid-area: 1 / 1;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 0;
+  }
+
+  .home .workout-card.is-open .workout-card-edit {
+    grid-area: 2 / 1;
+  }
+
+  /* The figure is inside the details but goes under the numbers, so these don't
+     get a box of their own. */
+  .home .workout-card.is-open :is(.details-collapse, .details-collapse-inner, .workout-card-info-stack),
+  .home .workout-card.is-open .workout-card-details {
+    display: contents;
+  }
+
+  .home .workout-card.is-open .workout-card-photo-thumb {
+    width: 92px;
+    height: 92px;
+  }
+
+  .home .workout-card.is-open .workout-card-header-content {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+
+  .home .workout-card.is-open .workout-card-title {
+    font-size: 23px;
+    line-height: 27px;
+    -webkit-line-clamp: 3;
+  }
+
+  /* As high as the photo beside it, so the numbers below clear both. */
+  .home .workout-card.is-open .is-photo-expanded .workout-card-title-group {
+    min-height: 92px;
+  }
+
+  .home .workout-card.is-open .workout-card-muscles-line {
+    font-size: 14px;
+    line-height: 19px;
+  }
+
+  .home .workout-card.is-open .workout-card-main-right {
+    align-items: flex-start;
+  }
+
+  /* With a photo, the numbers start under it instead of beside it. */
+  .home .workout-card.is-open .is-photo-expanded .workout-card-main-right {
+    margin-left: -108px;
+  }
+
+  .home .workout-card.is-open .workout-card-right {
+    gap: 20px;
+  }
+
+  .home .workout-card.is-open .stat {
+    align-items: flex-start;
+  }
+
+  .home .workout-card.is-open .workout-card-right .stat-label {
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .home .workout-card.is-open .workout-card-right .stat-value {
+    padding: 0;
+    font-size: 27px;
+    line-height: 31px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+    background: none;
+    border: 0;
+  }
+
+  .home .workout-card.is-open .expand-btn {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+  }
+
+  .home .workout-card.is-open .workout-card-info {
+    grid-area: 1 / 2 / span 3;
+    padding-right: 30px;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .home .workout-card.is-open .workout-card-muscle-view {
+    grid-area: 3 / 1 / span 2;
+    justify-content: flex-start;
+    margin-top: 22px;
+    visibility: visible;
+  }
+
+  .home .workout-card.is-open :is(.workout-card-info, .workout-card-muscle-view, .workout-card-actions) {
+    animation: open-card-in 0.25s ease;
+  }
+
+  .home .workout-card.is-open .muscle-diagram {
+    gap: 6px;
+  }
+
+  .home .workout-card.is-open :is(.workout-card-description, .instruction-bullets li) {
+    font-size: 15px;
+    line-height: 21px;
+  }
+
+  /* Room to spare, so the buttons sit on one line with their names. */
+  .home .workout-card.is-open .workout-card-actions {
+    grid-area: 4 / 2;
+    margin-top: 16px;
+    flex-direction: row;
+    gap: 7px;
+  }
+
+  .home .workout-card.is-open .icon-btn {
+    width: auto;
+    height: 38px;
+    gap: 7px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .home .workout-card.is-open .action-label {
+    display: inline;
+  }
+
+  .home .workout-card.is-open .muscle-toggle-btn,
+  .play-card .muscle-toggle-btn {
+    display: none;
+  }
+
+  .home .workout-card.is-open .complete-toggle-btn:not(.is-active) {
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  /* Play mode: the card on the left, what's left on the right */
+  .play-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 370px);
+    gap: 22px 44px;
+    align-items: start;
+  }
+
+  .play-progress {
+    grid-column: 1 / -1;
+  }
+
+  .play-item {
+    min-height: 42px;
+  }
+
+  .play-btn {
+    min-height: 56px;
+  }
+
+  .play-card .workout-card {
+    min-height: 440px;
+  }
+
+  .play-card .workout-card .workout-card-main {
+    width: calc(100% - 214px);
+    min-height: 250px;
+    margin: -16px 0 0 -16px;
+    padding: 26px 130px 24px 28px;
+    gap: 22px;
+    border-radius: 14px 0 0 0;
+    color: var(--bg);
+    background: var(--accent);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 126px) 100%, 0 100%);
+  }
+
+  .play-card .workout-card-main .workout-card-header-content {
+    align-self: stretch;
+    justify-content: space-between;
+  }
+
+  .play-card .workout-card-header-content .workout-card-title {
+    font-size: 30px;
+  }
+
+  .play-card .workout-card-main :is(.workout-card-title, .workout-card-muscles-line),
+  .play-card .workout-card-right .stat :is(.stat-label, .stat-value) {
+    color: inherit;
+  }
+
+  .play-card .is-photo-expanded .workout-card-main-right {
+    margin-left: -132px;
+  }
+
+  .play-card .workout-card-main-right .workout-card-right {
+    align-items: flex-end;
+    gap: 26px;
+  }
+
+  .play-card .workout-card-right .stat .stat-label {
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .play-card .workout-card-right .stat .stat-value {
+    font-size: 38px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .play-card .workout-card-right .stat:last-child .stat-value {
+    font-size: 62px;
+    letter-spacing: -2px;
+  }
+
+  .play-card .workout-card-photo-thumb.is-expanded {
+    border-color: var(--bg);
+  }
+
+  .play-card .workout-card-edit {
+    margin-left: 12px;
+  }
+
+  .play-card .details-collapse.is-open .workout-card-details {
+    flex-direction: column;
+    margin-top: 0;
+    padding: 20px 236px 4px 12px;
+    border-top: 0;
+  }
+
+  .play-card :is(.workout-card-description, .instruction-bullets li) {
+    font-size: 16px;
+    line-height: 23px;
+  }
+
+  .play-card .workout-card-actions {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .play-card .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .play-card .workout-card .workout-card-muscle-view {
+    position: absolute;
+    top: 34px;
+    right: 20px;
+    width: 216px;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+  }
+
+  .play-card .workout-card .workout-card-info {
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .play-card .muscle-diagram {
+    gap: 10px;
+  }
+}
+
+@keyframes open-card-in {
+  from { opacity: 0; }
+}
+
+@media (hover: none) {
+  html.is-wide .music-shelf .music-link-remove-btn {
+    display: flex;
+  }
+}

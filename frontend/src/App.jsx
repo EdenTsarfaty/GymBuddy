@@ -33,6 +33,12 @@ import { cardioIconFor } from './components/icons/cardioIcons'
 import HomeBanner from './components/HomeBanner'
 import WeekRow from './components/WeekRow'
 import PlayView from './components/PlayView'
+import PlayStrip from './components/PlayStrip'
+import CardioStrip from './components/CardioStrip'
+import DayMuscles from './components/DayMuscles'
+import MusicShelf from './components/MusicShelf'
+import UserMenu from './components/UserMenu'
+import { useIsWide } from './useIsWide'
 import LogSessionSheet from './components/LogSessionSheet'
 import { apiFetch, isSavedCopy } from './apiFetch'
 import { checkServer, setServerReachable } from './serverStatus'
@@ -42,6 +48,7 @@ import { meowifyDocument } from './meowify'
 import { applyServerCard, isSameExercise, updateShared } from './sharedExercise'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import './App.css'
+import './HomeWide.css'
 
 const APP_VERSION = 'RC 0.11.0'
 // Vertical slots for the nyan-cat-crossing easter egg (see the spawn effect
@@ -70,6 +77,15 @@ const today = new Date().toLocaleDateString(undefined, { weekday: 'long' })
 // Kept in sync by hand with the backend's own copy (backend/src/server.js)
 // and EditPlanView's — no shared package between them, same as WEEKDAYS
 // elsewhere in this codebase.
+// Mainly worked muscles, for desktop's body figure.
+const CARDIO_MUSCLES = {
+  swimming: ['upper-back', 'deltoids', 'triceps', 'chest', 'abs', 'gluteal'],
+  jogging: ['quadriceps', 'hamstring', 'calves', 'gluteal'],
+  cycling: ['quadriceps', 'hamstring', 'calves', 'gluteal'],
+  climbing: ['forearm', 'biceps', 'upper-back', 'deltoids', 'abs'],
+  rowing: ['upper-back', 'biceps', 'quadriceps', 'hamstring', 'abs'],
+  hiking: ['quadriceps', 'calves', 'gluteal', 'hamstring'],
+}
 const CARDIO_TYPES = {
   swimming: 'Swimming',
   jogging: 'Jogging',
@@ -378,6 +394,7 @@ function getInitialMusicProvider() {
 }
 
 // `login` is null when the server has no login, and then any user can be picked.
+// Logging out then only goes back to the login screen.
 function App({ login, onLogOut }) {
   const [view, setView] = useState('home')
   const [themeMode, setThemeMode] = useState(getInitialThemeMode)
@@ -480,6 +497,7 @@ function App({ login, onLogOut }) {
       setInterval(() => registration.update(), 60 * 60 * 1000)
     },
   })
+  const isWide = useIsWide()
   const [monthOpen, setMonthOpen] = useState(false)
   const [legendOpen, setLegendOpen] = useState(false)
   // Lifted out of HomeBanner itself — App.jsx needs to know when the
@@ -543,7 +561,6 @@ function App({ login, onLogOut }) {
   })
   const pendingEditsRef = useRef(pendingEdits)
   const currentUserRef = useRef(currentUser)
-  const monthPickerRef = useRef(null)
   const pageRef = useRef(null)
   const musicButtonRef = useRef(null)
   const musicPanelElRef = useRef(null)
@@ -622,18 +639,22 @@ function App({ login, onLogOut }) {
   // grace window (up through the day before the next scheduled occurrence)
   // hasn't closed yet. Only relevant when today itself has nothing scheduled,
   // so there's an empty slot to surface it in instead of a blank "no workout".
-  const pendingCatchUp = useMemo(() => {
+  // Once it's done it stays there for the rest of today.
+  const catchUp = useMemo(() => {
     if (daysWithWorkouts.has(today)) return null
     const todayISO = toISODate(new Date())
     return workoutLog.find((row) => {
-      if (row.performed_date || row.scheduled_date >= todayISO) return false
+      if (row.scheduled_date >= todayISO) return false
+      if (row.performed_date) return row.performed_date === todayISO
       const nextDate = nextScheduledDateAfter(row.scheduled_date, daysWithWorkouts)
       return nextDate && todayISO < nextDate
     }) ?? null
   }, [workoutLog, daysWithWorkouts])
 
-  const catchUpWeekday = pendingCatchUp ? weekdayNameFromISO(pendingCatchUp.scheduled_date) : null
+  const catchUpWeekday = catchUp ? weekdayNameFromISO(catchUp.scheduled_date) : null
   const isShowingCatchUp = !historyDate && selectedDay === today && !!catchUpWeekday
+  // The day it was missed on then only shows the plan: it's done under today.
+  const isCaughtUpToday = !historyDate && selectedDay === catchUpWeekday
   const effectiveDay = isShowingCatchUp ? catchUpWeekday : selectedDay
   const catchUpLabel = catchUpWeekday
     ? `${catchUpWeekday}${dayTitles.get(catchUpWeekday) ? ` — ${dayTitles.get(catchUpWeekday)}` : ''}`
@@ -1024,7 +1045,7 @@ function App({ login, onLogOut }) {
 
   // The date the live (not history) view's completion actions apply to — a
   // surfaced catch-up's original date, otherwise today.
-  const liveScheduledDate = isShowingCatchUp ? pendingCatchUp.scheduled_date : toISODate(new Date())
+  const liveScheduledDate = isShowingCatchUp ? catchUp.scheduled_date : toISODate(new Date())
 
   // The play/pause clock behind the cardio card — see useWorkoutTimer.js.
   const workoutTimer = useWorkoutTimer(currentUser?.id, liveScheduledDate)
@@ -1148,7 +1169,7 @@ function App({ login, onLogOut }) {
     // Completing a surfaced catch-up workout resolves *its* original scheduled
     // date (marked performed today, i.e. late) rather than today's date — today
     // was never actually scheduled in this case.
-    const scheduledDate = isShowingCatchUp ? pendingCatchUp.scheduled_date : todayISO
+    const scheduledDate = isShowingCatchUp ? catchUp.scheduled_date : todayISO
     const oldStreak = streak.current_streak
     // The ids that just flipped complete this round — either the whole cascade
     // batch (diffed against the snapshot frozen when the button was clicked) or
@@ -1183,7 +1204,7 @@ function App({ login, onLogOut }) {
     // Deliberately excludes `streak` — it's only read to snapshot the
     // pre-completion value at the moment this fires, not to react to.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completedExerciseIds, exercises, selectedDay, currentUser, isShowingCatchUp, pendingCatchUp, historyDate, cardioActivityCompleted, effectiveDayCardioType, isTodaySavedCopy, isLogSavedCopy])
+  }, [completedExerciseIds, exercises, selectedDay, currentUser, isShowingCatchUp, catchUp, historyDate, cardioActivityCompleted, effectiveDayCardioType, isTodaySavedCopy, isLogSavedCopy])
 
   // The part of taking back a day's completion that doesn't depend on which
   // control did it: the server's streak result, the in-memory batch, and the
@@ -1290,7 +1311,7 @@ function App({ login, onLogOut }) {
     if (!monthOpen) return
 
     function handleClickOutside(e) {
-      if (monthPickerRef.current && !monthPickerRef.current.contains(e.target)) {
+      if (!e.target.closest('.month-picker')) {
         closeMonth()
       }
     }
@@ -1591,6 +1612,9 @@ function App({ login, onLogOut }) {
     ?? exercises.find((item) => isUndone(item.id) && !playLaterIds.includes(item.id))
     ?? exercises.find((item) => item.id === playLaterIds.find(isUndone))
     ?? exercises.find((item) => isUndone(item.id))
+  // Stays the same while Complete Workout ticks off the cards one by one.
+  const [cascadeItemId, setCascadeItemId] = useState(null)
+  const upNextItem = (cascadeToken > 0 && exercises.find((item) => item.id === cascadeItemId)) || playItem
   // Also when there's nothing left to play, such as when the day changes.
   const isPlayOver = !isLivePlan || doneCount === exercises.length
   // The view a chat or timer was opened from, to go back to.
@@ -1801,7 +1825,8 @@ function App({ login, onLogOut }) {
     }
   }
 
-  const musicPicker = musicProvider !== 'none' && (
+  // On a phone the links open from the top row, on desktop they're on the page.
+  const musicPicker = !isWide && musicProvider !== 'none' && (
     <div className="music-provider-picker">
       <button
         type="button"
@@ -1833,6 +1858,167 @@ function App({ login, onLogOut }) {
     </div>
   )
 
+  const musicShelf = isWide && musicProvider !== 'none' && (
+    <MusicShelf
+      userId={currentUser?.id}
+      providerLabel={musicProvider.charAt(0).toUpperCase() + musicProvider.slice(1)}
+      icon={<MusicProviderIcon provider={musicProvider} size={20} />}
+      isOffline={isOffline}
+    />
+  )
+
+  // On desktop the month opens from the week row instead of the day's name.
+  const DayHeading = isWide ? 'div' : 'button'
+  const monthPanel = (
+    <div className="plan-menu plan-menu-month" role="dialog" aria-label="Month">
+      <div className="month-nav-header">
+        <button
+          type="button"
+          className="month-nav-btn"
+          onClick={() => shiftMonth(-1)}
+          disabled={isPrevMonthDisabled}
+          aria-label="Previous month"
+        >
+          <ChevronLeftIcon size={16} />
+        </button>
+        <span className="month-nav-label">
+          {calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+        </span>
+        <button
+          type="button"
+          className="month-nav-btn is-next"
+          onClick={() => shiftMonth(1)}
+          aria-label="Next month"
+        >
+          <ChevronLeftIcon size={16} />
+        </button>
+      </div>
+
+      <div className="month-grid">
+        {(() => {
+          const weeks = getMonthGridWeeks(calendarMonth)
+          const lastRowLine = weeks.length + 2
+          return (
+            <>
+              {weekdays.map((day, index) =>
+                daysWithWorkouts.has(day) ? (
+                  <div
+                    key={`bg-${day}`}
+                    className="month-grid-column-bg"
+                    style={{ gridColumn: index + 1, gridRow: `1 / ${lastRowLine}` }}
+                    aria-hidden="true"
+                  />
+                ) : null,
+              )}
+              {weekdays.map((day, index) => (
+                <span
+                  key={day}
+                  className={`month-grid-weekday ${daysWithWorkouts.has(day) ? 'has-workout' : ''}`}
+                  style={{ gridColumn: index + 1, gridRow: 1 }}
+                >
+                  {day.slice(0, 3)}
+                </span>
+              ))}
+              {weeks.flatMap((week, weekIndex) =>
+                week.map((cell, cellIndex) => {
+                  const gridColumn = cellIndex + 1
+                  const gridRow = weekIndex + 2
+                  if (!cell) return <span key={`${weekIndex}-${cellIndex}`} className="month-grid-day is-blank" style={{ gridColumn, gridRow }} />
+                  const isToday = cell.date.toDateString() === new Date().toDateString()
+                  const indicator = workoutIndicators.get(toISODate(cell.date))
+                  return (
+                    <button
+                      type="button"
+                      key={`${weekIndex}-${cellIndex}`}
+                      className={`month-grid-day ${isToday ? 'is-today' : ''} ${toISODate(cell.date) === shownISO ? 'is-picked' : ''}`}
+                      style={{ gridColumn, gridRow }}
+                      onClick={() => selectMonthDay(cell.date)}
+                    >
+                      <span className="month-grid-day-num">{cell.day}</span>
+                      <span className={`month-grid-day-dot ${indicator ? `is-${indicator}` : 'is-empty'}`} aria-hidden="true" />
+                    </button>
+                  )
+                }),
+              )}
+            </>
+          )
+        })()}
+      </div>
+
+      <button
+        type="button"
+        className="month-legend-toggle"
+        onClick={() => setLegendOpen((v) => !v)}
+        aria-expanded={legendOpen}
+      >
+        Legend
+        <ChevronDownIcon size={12} className={`month-legend-chevron ${legendOpen ? 'is-open' : ''}`} />
+      </button>
+      <div className={`month-legend ${legendOpen ? 'is-open' : ''}`}>
+        <div className="month-legend-inner">
+          <div className="month-legend-row">
+            <span className="month-grid-day-dot is-green" aria-hidden="true" />
+            <span>Workout completed</span>
+          </div>
+          <div className="month-legend-row">
+            <span className="month-grid-day-dot is-turquoise" aria-hidden="true" />
+            <span>Cardio day completed</span>
+          </div>
+          <div className="month-legend-row">
+            <span className="month-grid-day-dot is-orange" aria-hidden="true" />
+            <span>Missed — still within the grace window</span>
+          </div>
+          <div className="month-legend-row">
+            <span className="month-grid-day-dot is-red" aria-hidden="true" />
+            <span>Missed — grace window closed</span>
+          </div>
+          <div className="month-legend-row">
+            <span className="month-grid-day-dot is-purple" aria-hidden="true" />
+            <span>Missed — protected by Streak Freeze</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+
+  const isDayReady = !loading && !serverDown && !showFreezeScreen && !error
+
+  const homeBanner = (
+    <HomeBanner
+      messages={homeBannerMessages}
+      minimized={homeBannerMinimized}
+      onMinimize={() => setHomeBannerMinimized(true)}
+      alwaysOpen={isWide}
+    />
+  )
+
+  const toggleWorkoutTimer = { running: workoutTimer.pause, paused: workoutTimer.resume }[workoutTimer.status] ?? workoutTimer.start
+
+  // Desktop's left side.
+  function renderHomeRail() {
+    const isRestDay = !historyDate && exercises.length === 0 && !effectiveDayCardioType
+    const muscleItems = historyDate
+      ? historyEntries.map((entry) => ({ id: entry.exercise_id, muscles: entry.live?.muscles }))
+      : [...exercises, { id: 'cardio', muscles: CARDIO_MUSCLES[effectiveDayCardioType] }]
+    const doneIds = historyDate
+      ? historyEntries.filter((entry) => entry.completed).map((entry) => entry.exercise_id)
+      : [...(isLivePlan ? completedExerciseIds : []), ...(cardioActivityCompleted ? ['cardio'] : [])]
+    return (
+      <aside className="home-rail">
+        {homeBanner}
+        {isDayReady && !historyLoading && (
+          <DayMuscles
+            title={isRestDay ? 'Rest day' : isLivePlan ? "Today's muscles" : `${selectedDay}'s muscles`}
+            items={muscleItems}
+            completedIds={new Set(doneIds)}
+            sex={userSex}
+          />
+        )}
+        {musicShelf}
+      </aside>
+    )
+  }
+
   function renderWorkoutCard(item, extraProps) {
     return (
       <WorkoutCard
@@ -1856,8 +2042,8 @@ function App({ login, onLogOut }) {
         onSwap={(reason, otherText) => swapExercise(item.id, reason, otherText)}
         onChat={() => openChat(item)}
         onOpenTimer={() => openTimer(item)}
-        completed={completedExerciseIds.has(item.id)}
-        onToggleComplete={() => toggleCompleted(item.id)}
+        completed={completedExerciseIds.has(item.id) && !isCaughtUpToday}
+        onToggleComplete={isCaughtUpToday ? null : () => toggleCompleted(item.id)}
         isReverting={justRevertedIds.has(item.id)}
         {...extraProps}
       />
@@ -1865,7 +2051,7 @@ function App({ login, onLogOut }) {
   }
 
   return (
-    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''} ${view === 'play' ? 'is-play' : ''}`} ref={pageRef}>
+    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''} ${view === 'play' ? 'is-play' : ''} ${view === 'home' ? 'is-home' : ''}`} ref={pageRef}>
       {logoSparksActive && (
         // Nyan cat's prelude — replicates less/nyan-sparks.less's own
         // technique (layered gradient dashes forming a pixel sparkle,
@@ -1959,141 +2145,27 @@ function App({ login, onLogOut }) {
             </div>
           </div>
         ) : (
-          <div className="plan-picker" ref={monthPickerRef}>
-            <button
-              type="button"
-              className="today"
-              onClick={toggleMonth}
-              aria-haspopup="dialog"
-              aria-expanded={monthOpen}
+          <div className={`plan-picker ${isWide ? '' : 'month-picker'}`}>
+            <DayHeading
+              className={`today ${isWide ? 'is-static' : ''}`}
+              {...(!isWide && { type: 'button', onClick: toggleMonth, 'aria-haspopup': 'dialog', 'aria-expanded': monthOpen })}
             >
               <span className="today-main">
                 {selectedDay}
-                <ChevronDownIcon size={15} className={`today-chevron ${monthOpen ? 'is-open' : ''}`} />
+                {!isWide && <ChevronDownIcon size={15} className={`today-chevron ${monthOpen ? 'is-open' : ''}`} />}
               </span>
               {isShowingCatchUp ? (
-                <>
-                  <span className="today-subtitle is-catchup">Catching up:</span>
-                  <span className="today-subtitle is-catchup">{catchUpLabel}</span>
-                </>
+                <span className={`today-subtitle is-catchup ${catchUp.performed_date ? 'is-done' : ''}`}>
+                  {catchUp.performed_date ? 'Caught up:' : 'Catching up:'}{isWide ? ' ' : <br />}{catchUpLabel}
+                </span>
               ) : historyDate ? (
                 <span className="today-subtitle">{formatHistoryDate(historyDate)}</span>
               ) : dayTitles.get(selectedDay) && (
                 <span className="today-subtitle">{dayTitles.get(selectedDay)}</span>
               )}
-            </button>
+            </DayHeading>
 
-            {monthOpen && (
-              <div className="plan-menu plan-menu-month" role="dialog" aria-label="Month">
-                <div className="month-nav-header">
-                  <button
-                    type="button"
-                    className="month-nav-btn"
-                    onClick={() => shiftMonth(-1)}
-                    disabled={isPrevMonthDisabled}
-                    aria-label="Previous month"
-                  >
-                    <ChevronLeftIcon size={16} />
-                  </button>
-                  <span className="month-nav-label">
-                    {calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-                  </span>
-                  <button
-                    type="button"
-                    className="month-nav-btn is-next"
-                    onClick={() => shiftMonth(1)}
-                    aria-label="Next month"
-                  >
-                    <ChevronLeftIcon size={16} />
-                  </button>
-                </div>
-
-                <div className="month-grid">
-                  {(() => {
-                    const weeks = getMonthGridWeeks(calendarMonth)
-                    const lastRowLine = weeks.length + 2
-                    return (
-                      <>
-                        {weekdays.map((day, index) =>
-                          daysWithWorkouts.has(day) ? (
-                            <div
-                              key={`bg-${day}`}
-                              className="month-grid-column-bg"
-                              style={{ gridColumn: index + 1, gridRow: `1 / ${lastRowLine}` }}
-                              aria-hidden="true"
-                            />
-                          ) : null,
-                        )}
-                        {weekdays.map((day, index) => (
-                          <span
-                            key={day}
-                            className={`month-grid-weekday ${daysWithWorkouts.has(day) ? 'has-workout' : ''}`}
-                            style={{ gridColumn: index + 1, gridRow: 1 }}
-                          >
-                            {day.slice(0, 3)}
-                          </span>
-                        ))}
-                        {weeks.flatMap((week, weekIndex) =>
-                          week.map((cell, cellIndex) => {
-                            const gridColumn = cellIndex + 1
-                            const gridRow = weekIndex + 2
-                            if (!cell) return <span key={`${weekIndex}-${cellIndex}`} className="month-grid-day is-blank" style={{ gridColumn, gridRow }} />
-                            const isToday = cell.date.toDateString() === new Date().toDateString()
-                            const indicator = workoutIndicators.get(toISODate(cell.date))
-                            return (
-                              <button
-                                type="button"
-                                key={`${weekIndex}-${cellIndex}`}
-                                className={`month-grid-day ${isToday ? 'is-today' : ''} ${toISODate(cell.date) === shownISO ? 'is-picked' : ''}`}
-                                style={{ gridColumn, gridRow }}
-                                onClick={() => selectMonthDay(cell.date)}
-                              >
-                                <span className="month-grid-day-num">{cell.day}</span>
-                                <span className={`month-grid-day-dot ${indicator ? `is-${indicator}` : 'is-empty'}`} aria-hidden="true" />
-                              </button>
-                            )
-                          }),
-                        )}
-                      </>
-                    )
-                  })()}
-                </div>
-
-                <button
-                  type="button"
-                  className="month-legend-toggle"
-                  onClick={() => setLegendOpen((v) => !v)}
-                  aria-expanded={legendOpen}
-                >
-                  Legend
-                  <ChevronDownIcon size={12} className={`month-legend-chevron ${legendOpen ? 'is-open' : ''}`} />
-                </button>
-                <div className={`month-legend ${legendOpen ? 'is-open' : ''}`}>
-                  <div className="month-legend-inner">
-                    <div className="month-legend-row">
-                      <span className="month-grid-day-dot is-green" aria-hidden="true" />
-                      <span>Workout completed</span>
-                    </div>
-                    <div className="month-legend-row">
-                      <span className="month-grid-day-dot is-turquoise" aria-hidden="true" />
-                      <span>Cardio day completed</span>
-                    </div>
-                    <div className="month-legend-row">
-                      <span className="month-grid-day-dot is-orange" aria-hidden="true" />
-                      <span>Missed — still within the grace window</span>
-                    </div>
-                    <div className="month-legend-row">
-                      <span className="month-grid-day-dot is-red" aria-hidden="true" />
-                      <span>Missed — grace window closed</span>
-                    </div>
-                    <div className="month-legend-row">
-                      <span className="month-grid-day-dot is-purple" aria-hidden="true" />
-                      <span>Missed — protected by Streak Freeze</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+            {!isWide && monthOpen && monthPanel}
           </div>
         )}
 
@@ -2132,6 +2204,15 @@ function App({ login, onLogOut }) {
           >
             <GearIcon size={28} />
           </button>
+          {isWide && view === 'home' && (
+            <UserMenu
+              user={currentUser}
+              sex={userSex}
+              googlePicture={login?.picture}
+              isOffline={isOffline}
+              onLogOut={onLogOut}
+            />
+          )}
         </div>
           </>
         )}
@@ -2143,6 +2224,8 @@ function App({ login, onLogOut }) {
           <ChatView exercise={chatExercise} isOffline={isOffline} onExerciseUpdated={updateExerciseFromChat} />
         ) : view === 'play' ? (
           <PlayView
+            isWide={isWide}
+            aside={musicShelf}
             isOffline={isOffline}
             items={exercises}
             completedIds={completedExerciseIds}
@@ -2197,7 +2280,8 @@ function App({ login, onLogOut }) {
               localStorage.setItem(CURRENT_USER_STORAGE_KEY, String(user.id))
             }}
             googlePicture={login?.picture}
-            onLogOut={login ? onLogOut : null}
+            hasLogin={!!login}
+            onLogOut={onLogOut}
             flashStreakFreeze={settingsFlashToken}
             onStreakFreezeChange={() => setWorkoutLogRefreshKey((k) => k + 1)}
           />
@@ -2237,6 +2321,8 @@ function App({ login, onLogOut }) {
             onRegeneratePlan={() => setRegenOpen(true)}
           />
         ) : (
+          <div className="home">
+          {isWide && renderHomeRail()}
           <main className="card-list">
             {!serverDown && (
               <WeekRow
@@ -2256,15 +2342,10 @@ function App({ login, onLogOut }) {
                 })}
                 selected={historyDate && historyDate < weekStartISO ? null : selectedDay}
                 onSelect={selectWeekday}
+                month={isWide ? { isOpen: monthOpen, onToggle: toggleMonth, panel: monthPanel } : null}
               />
             )}
-            {!homeBannerMinimized && (
-              <HomeBanner
-                messages={homeBannerMessages}
-                minimized={homeBannerMinimized}
-                onMinimize={() => setHomeBannerMinimized(true)}
-              />
-            )}
+            {!isWide && !homeBannerMinimized && homeBanner}
             {historyDate ? (
               <>
                 <button type="button" className="view-current-plan-btn" onClick={viewCurrentPlan}>
@@ -2283,14 +2364,11 @@ function App({ login, onLogOut }) {
               </>
             ) : (
               <>
-            {homeBannerMinimized && (
-              <HomeBanner
-                messages={homeBannerMessages}
-                minimized={homeBannerMinimized}
-                onMinimize={() => setHomeBannerMinimized(true)}
-              />
+            {!isWide && homeBannerMinimized && homeBanner}
+            {isWide && isDayReady && !effectiveDayCardioType && !isPlayOver && (
+              <PlayStrip next={upNextItem} doneCount={doneCount} totalCount={exercises.length} onPlay={openPlay} />
             )}
-            {!loading && !serverDown && !showFreezeScreen && !error && !effectiveDayCardioType && !isPlayOver && (
+            {!isWide && isDayReady && !effectiveDayCardioType && !isPlayOver && (
               <div className="start-row">
                 <span>{doneCount > 0 ? `${doneCount} of ${exercises.length} done` : `${exercises.length} exercise${exercises.length === 1 ? '' : 's'}`}</span>
                 <button type="button" className="complete-workout-btn start-btn" onClick={openPlay}>
@@ -2324,7 +2402,21 @@ function App({ login, onLogOut }) {
               />
             )}
             {!loading && !serverDown && !showFreezeScreen && error && <p className="status-message">Couldn't load exercises: {error}</p>}
-            {!loading && !serverDown && !showFreezeScreen && !error && effectiveDayCardioType && (
+            {isWide && isDayReady && effectiveDayCardioType && (
+              <CardioStrip
+                name={CARDIO_TYPES[effectiveDayCardioType]}
+                Icon={CardioActivityIcon}
+                plannedMinutes={plannedMinutes}
+                status={workoutTimer.status}
+                time={formatTimerReadout(workoutTimer.elapsedMs)}
+                progress={timerRingProgress}
+                completed={cardioActivityCompleted}
+                sessionText={cardioSession?.duration_sec ? formatSessionDuration(cardioSession.duration_sec) : ''}
+                onPlay={toggleWorkoutTimer}
+                onComplete={handleToggleCardioActivity}
+              />
+            )}
+            {!isWide && isDayReady && effectiveDayCardioType && (
               <div className={`cardio-activity-card ${cardioActivityCompleted ? 'is-complete' : ''}`}>
                 <span className="cardio-activity-ring-wrap">
                   {timerRingProgress != null && !cardioActivityCompleted && (
@@ -2360,7 +2452,7 @@ function App({ login, onLogOut }) {
                     <button
                       type="button"
                       className="complete-workout-btn cardio-activity-play-btn"
-                      onClick={workoutTimer.status === 'running' ? workoutTimer.pause : workoutTimer.status === 'paused' ? workoutTimer.resume : workoutTimer.start}
+                      onClick={toggleWorkoutTimer}
                     >
                       {workoutTimer.status === 'running' ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
                       {workoutTimer.status === 'running' ? 'Pause' : workoutTimer.status === 'paused' ? 'Resume' : 'Play'}
@@ -2398,12 +2490,12 @@ function App({ login, onLogOut }) {
                 cascadeToken,
                 cascadeIndex: index,
               }))}
-            {!loading && !serverDown && !showFreezeScreen && !error && exercises.length > 0 && (() => {
+            {isDayReady && exercises.length > 0 && !isCaughtUpToday && (() => {
               // On a cardio day "everything" includes the cardio entry above, not
               // just the stretches listed here.
               const allComplete = exercises.every((item) => completedExerciseIds.has(item.id))
                 && (!effectiveDayCardioType || cardioActivityCompleted)
-              const currentScheduledDate = isShowingCatchUp ? pendingCatchUp.scheduled_date : toISODate(new Date())
+              const currentScheduledDate = isShowingCatchUp ? catchUp.scheduled_date : toISODate(new Date())
               const canUndo = allComplete
                 && selectedDay === today
                 && lastCompletionBatch?.scheduledDate === currentScheduledDate
@@ -2428,6 +2520,7 @@ function App({ login, onLogOut }) {
                       // Kept across a cancelled log sheet so the undo batch still
                       // covers the stretches the first press ticked.
                       cascadeStartSnapshotRef.current ??= new Set(completedExerciseIds)
+                      setCascadeItemId(playItem?.id)
                       setCascadeToken((t) => t + 1)
                       if (effectiveDayCardioType && !cardioActivityCompleted) startCardioCompletion()
                     }}
@@ -2442,6 +2535,7 @@ function App({ login, onLogOut }) {
               </>
             )}
           </main>
+          </div>
         )}
       </div>
 

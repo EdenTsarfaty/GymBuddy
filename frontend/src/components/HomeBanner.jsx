@@ -26,8 +26,10 @@ const EDGE_FADE_MAX_PX = 40
 // `minimized`/`onMinimize` are controlled by the caller, not local state:
 // App.jsx shows the full banner above everything on the homescreen but the
 // week, and the minimized line only with the current plan, not in history.
-function HomeBanner({ messages, minimized, onMinimize }) {
-  const [expanded, setExpanded] = useState(false)
+// With `alwaysOpen` (desktop) there's nothing to expand.
+function HomeBanner({ messages, minimized, onMinimize, alwaysOpen = false }) {
+  const [isExpanded, setExpanded] = useState(false)
+  const expanded = alwaysOpen || isExpanded
   const [dragX, setDragX] = useState(0)
   const [isSwiping, setIsSwiping] = useState(false)
   // Set the instant a swipe crosses the threshold and is released — from
@@ -122,16 +124,18 @@ function HomeBanner({ messages, minimized, onMinimize }) {
       >
         <div
           className="home-banner-main"
-          role="button"
-          tabIndex={0}
-          onClick={() => setExpanded((v) => !v)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setExpanded((v) => !v) }}
-          aria-expanded={expanded}
+          {...(!alwaysOpen && {
+            role: 'button',
+            tabIndex: 0,
+            onClick: () => setExpanded((v) => !v),
+            onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') setExpanded((v) => !v) },
+            'aria-expanded': expanded,
+          })}
         >
           <div className="home-banner-header-row">
             <span className="home-banner-icon" aria-hidden="true">{active.icon}</span>
             <span className="home-banner-title">{active.title}</span>
-            <ChevronDownIcon size={14} className="home-banner-chevron" />
+            {!alwaysOpen && <ChevronDownIcon size={14} className="home-banner-chevron" />}
           </div>
           {active.body && <div className="home-banner-preview">{active.body}</div>}
         </div>

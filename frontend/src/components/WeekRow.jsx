@@ -1,5 +1,6 @@
 import DumbbellIcon from './icons/DumbbellIcon'
 import { cardioIconFor } from './icons/cardioIcons'
+import MonthIcon from './icons/MonthIcon'
 
 // Keyed by the colours buildWorkoutIndicators (App.jsx) gives each date.
 const STATE_LABEL = {
@@ -15,10 +16,11 @@ function dayLabel({ day, isToday, hasWorkout, state }) {
 }
 
 // This week's days on the homescreen. `selected` is null while a day from
-// another week is open.
-function WeekRow({ days, selected, onSelect }) {
+// another week is open. On desktop the month opens from here too, with `month`
+// as { isOpen, onToggle, panel }.
+function WeekRow({ days, selected, onSelect, month }) {
   return (
-    <nav className="week-row" aria-label="Week">
+    <nav className={`week-row ${month ? 'has-month' : ''}`} aria-label="Week">
       {days.map((item) => {
         const { day, isToday, hasWorkout, cardioType, state } = item
         // A late workout has its icon on the day it was done, or on today while
@@ -41,6 +43,21 @@ function WeekRow({ days, selected, onSelect }) {
           </button>
         )
       })}
+      {month && (
+        <div className="month-picker">
+          <button
+            type="button"
+            className={`week-day is-month ${month.isOpen ? 'is-selected' : ''}`}
+            aria-haspopup="dialog"
+            aria-expanded={month.isOpen}
+            onClick={month.onToggle}
+          >
+            <span>Month</span>
+            <span className="week-day-mark"><MonthIcon size={27} /></span>
+          </button>
+          {month.isOpen && month.panel}
+        </div>
+      )}
     </nav>
   )
 }

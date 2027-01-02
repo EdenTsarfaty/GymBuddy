@@ -61,9 +61,10 @@ function Message({ title, children }) {
   )
 }
 
-// `status` is 'ready', 'busy', 'greeting', 'refused', 'failed' or 'unreachable'.
+// `status` is 'ready', 'busy', 'greeting', 'refused', 'failed', 'unreachable', or
+// 'open' when no login is needed.
 // While `isLeaving`, the slant turns until it fills the screen, then fades out.
-function LoginScreen({ status, isLeaving, clientId, refusedEmail, greeting, onCode, onFailed, onUnreachable, onRetry }) {
+function LoginScreen({ status, isLeaving, clientId, refusedEmail, greeting, onCode, onFailed, onUnreachable, onOpen, onRetry }) {
   const [rows] = useState(() => {
     const { above, below } = getSlantHeights()
     return { above: makeRowsAbove(above), below: makeRowsBelow(below) }
@@ -87,9 +88,12 @@ function LoginScreen({ status, isLeaving, clientId, refusedEmail, greeting, onCo
         <div className="login-logo"><Logo /></div>
         <div className="login-side">
           <h1 className="login-title">GymBuddy</h1>
-          <p className="login-hint">Log in to see your workouts.</p>
+          <p className="login-hint">{status === 'open' ? 'Ready for your next workout?' : 'Log in to see your workouts.'}</p>
 
           <div className="login-actions" role="status">
+            {status === 'open' && (
+              <button type="button" className="login-btn" onClick={onOpen}>Open GymBuddy</button>
+            )}
             {status === 'busy' && <div className="login-busy">Logging in…</div>}
             {status === 'greeting' && (
               <div className="login-greeting">
@@ -106,7 +110,7 @@ function LoginScreen({ status, isLeaving, clientId, refusedEmail, greeting, onCo
             {status === 'unreachable' && (
               <>
                 <Message title="Can't reach the server">Check your internet connection and that Tailscale is on.</Message>
-                <button type="button" className="login-retry" onClick={onRetry}>Try again</button>
+                <button type="button" className="login-btn" onClick={onRetry}>Try again</button>
               </>
             )}
             {(status === 'ready' || status === 'refused' || status === 'failed') && (

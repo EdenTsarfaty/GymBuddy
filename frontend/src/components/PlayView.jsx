@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatDuration } from '../formatDuration'
+import { exerciseAmounts } from '../exerciseAmounts'
 import CheckIcon from './icons/CheckIcon'
 import ChevronDownIcon from './icons/ChevronDownIcon'
 import CompleteIcon from './icons/CompleteIcon'
@@ -8,14 +8,7 @@ import StopwatchIcon from './icons/StopwatchIcon'
 
 // Enough to see what's coming without pushing "Saved for later" off the screen.
 const PREVIEW_COUNT = 4
-
-function amounts({ sets, reps, weight, duration }) {
-  const perSet = duration != null ? formatDuration(duration) : reps > 0 ? reps : null
-  return [
-    sets > 0 && perSet != null ? `${sets} × ${perSet}` : perSet,
-    duration == null && weight != null ? `${Math.round(weight)} kg` : null,
-  ].filter((text) => text != null)
-}
+const WIDE_PREVIEW_COUNT = 8
 
 // The first `previewCount` rows, and a button for the rest.
 function PlayGroup({ title, kind, items, previewCount = items.length, moreLabel, lessLabel, onPick }) {
@@ -30,7 +23,7 @@ function PlayGroup({ title, kind, items, previewCount = items.length, moreLabel,
         <button key={item.id} type="button" className="play-item" onClick={() => onPick(item.id)}>
           {kind === 'done' && <CheckIcon size={16} />}
           <span className="play-item-name">{item.name}</span>
-          {amounts(item).map((text) => <span key={text} className="play-item-amount">{text}</span>)}
+          {exerciseAmounts(item).map((text) => <span key={text} className="play-item-amount">{text}</span>)}
         </button>
       ))}
       {hasMore && (
@@ -46,13 +39,14 @@ function PlayGroup({ title, kind, items, previewCount = items.length, moreLabel,
 // One exercise at a time: the homescreen's own card, opened, above what's left.
 // `laterIds` are the exercises put off with "Do later", in that order.
 // `renderCard` gets the exercise and a token that makes its card swipe itself
-// complete once it isn't 0.
-function PlayView({ isOffline, items, completedIds, laterIds, current, onPick, onLater, onOpenTimer, renderCard }) {
+// complete once it isn't 0. `aside` goes under the lists.
+function PlayView({ isWide, aside, isOffline, items, completedIds, laterIds, current, onPick, onLater, onOpenTimer, renderCard }) {
   const [swipingId, setSwipingId] = useState(null)
   // Cleared once it's done, or undoing the exercise would complete it again.
   if (swipingId != null && (completedIds.has(swipingId) || swipingId !== current?.id)) setSwipingId(null)
   if (!current) return null
 
+  const previewCount = isWide ? WIDE_PREVIEW_COUNT : PREVIEW_COUNT
   const isDone = (item) => completedIds.has(item.id)
   const others = items.filter((item) => item.id !== current.id)
   const done = others.filter(isDone)
@@ -106,8 +100,8 @@ function PlayView({ isOffline, items, completedIds, laterIds, current, onPick, o
           kind="next"
           items={next}
           // Hiding a single row wouldn't save any space.
-          previewCount={next.length > PREVIEW_COUNT + 1 ? PREVIEW_COUNT : next.length}
-          moreLabel={`Show ${next.length - PREVIEW_COUNT} more`}
+          previewCount={next.length > previewCount + 1 ? previewCount : next.length}
+          moreLabel={`Show ${next.length - previewCount} more`}
           lessLabel="Show fewer"
           onPick={onPick}
         />
@@ -120,6 +114,7 @@ function PlayView({ isOffline, items, completedIds, laterIds, current, onPick, o
           lessLabel={`Hide ${done.length} done`}
           onPick={onPick}
         />
+        {aside}
       </div>
     </main>
   )

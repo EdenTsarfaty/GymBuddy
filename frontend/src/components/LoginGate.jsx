@@ -21,11 +21,15 @@ const WELCOME_BACK_LINES = [
   'Warm up first, then go heavy.',
 ]
 
+function pickWelcomeBackLine() {
+  return WELCOME_BACK_LINES[Math.floor(Math.random() * WELCOME_BACK_LINES.length)]
+}
+
 function makeGreeting({ is_new: isNew, user }) {
   if (isNew) return { title: 'Welcome to GymBuddy', line: "Let's get you set up." }
   return {
     title: `Welcome back, ${user.name.trim().split(/\s+/)[0]}`,
-    line: WELCOME_BACK_LINES[Math.floor(Math.random() * WELCOME_BACK_LINES.length)],
+    line: pickWelcomeBackLine(),
   }
 }
 
@@ -42,7 +46,8 @@ async function fetchGoogleClientId() {
 }
 
 // Shows the login screen until someone is logged in, and the app after that.
-// A server without Google login set up opens the app directly.
+// A server without Google login set up opens the app directly, as does skipping
+// the login. Logging out there leads to a login screen with just a button.
 function LoginGate() {
   const [login, setLogin] = useState(getLogin)
   // 'checking' the server, 'login', 'greeting' and 'leaving' (the app loads
@@ -133,10 +138,21 @@ function LoginGate() {
   }
 
   async function logOut() {
+    if (!login) {
+      setStatus('open')
+      setPhase('login')
+      return
+    }
     await removePushRegistration(login.user.id)
     // This device forgets the login even if the server can't be told.
     await apiFetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {})
     await showLogin()
+  }
+
+  function openWithoutLogin() {
+    setGreeting({ title: 'Welcome back', line: pickWelcomeBackLine() })
+    setStatus('greeting')
+    setPhase('greeting')
   }
 
   const showsApp = phase === 'greeting' || phase === 'leaving' || phase === 'app'
@@ -162,6 +178,7 @@ function LoginGate() {
           onCode={handleCode}
           onFailed={() => setStatus('failed')}
           onUnreachable={() => setStatus('unreachable')}
+          onOpen={openWithoutLogin}
           onRetry={() => setPhase('checking')}
         />
       )}

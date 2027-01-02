@@ -577,7 +577,7 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
   )
 }
 
-function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, googlePicture, onLogOut, flashStreakFreeze, onStreakFreezeChange }) {
+function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, googlePicture, hasLogin, onLogOut, flashStreakFreeze, onStreakFreezeChange }) {
   const activeIndex = THEME_MODES.indexOf(themeMode)
   const [profile, setProfile] = useState({
     age: null, height: null, weight: null, goals: [],
@@ -670,6 +670,7 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
         onEditProfile={onEditProfile}
         onChangeUser={onChangeUser}
         googlePicture={googlePicture}
+        hasLogin={hasLogin}
         onLogOut={onLogOut}
       />
 

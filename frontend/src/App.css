@@ -1072,6 +1072,9 @@
 /* Two of these stack under the day, so they sit closer than normal text. */
 .today-subtitle.is-catchup {
   line-height: 16px;
+}
+
+.today-subtitle.is-catchup:not(.is-done) {
   color: #da9734;
   font-weight: 700;
 }
@@ -3575,6 +3578,15 @@
 .complete-workout-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* The homescreen's two sides only exist on desktop, see HomeWide.css. */
+.home {
+  display: contents;
+}
+
+.action-label {
+  display: none;
 }
 
 /* Opens Play mode from the homescreen. */
