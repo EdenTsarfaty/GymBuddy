@@ -1,88 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import BugIcon from './icons/BugIcon'
-import ChevronLeftIcon from './icons/ChevronLeftIcon'
-import EyeIcon from './icons/EyeIcon'
-import EyeOffIcon from './icons/EyeOffIcon'
 import MonitorIcon from './icons/MonitorIcon'
 import MoonIcon from './icons/MoonIcon'
 import SunIcon from './icons/SunIcon'
 import XIcon from './icons/XIcon'
+import MusicProviderPicker from './MusicProviderPicker'
 import UserCard from './UserCard'
-import { apiFetch, isSavedCopy } from '../apiFetch'
-import { onServerReachable } from '../serverStatus'
-import { describeDevice, getPushStatus, sendTestPush, subscribeToPush } from '../push'
+import PushStatus from './PushStatus'
+import SettingsAbout from './SettingsAbout'
+import StreakGuardianPasswordModal from './StreakGuardianPasswordModal'
+import { apiFetch } from '../apiFetch'
+import { WEEKDAYS, formatFreezeDate, planSummary, reminderSummary, todayISODate } from '../settingsText'
+import { useProfile } from '../useProfile'
+import { usePushStatus } from '../usePushStatus'
 
 const THEME_MODES = ['light', 'dark', 'system']
 
-const MUSIC_PROVIDERS = [
-  { id: 'none', name: 'None' },
-  { id: 'spotify', name: 'Spotify' },
-]
-
-// Same dropdown shape/behavior as UserCard's Switch user (open state, click-outside
-// to close, filters the current selection out of its own menu) — just
-// pointed at a fixed option list instead of the users array.
-function MusicProviderPicker({ value, onChange, disabled }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-
-  useEffect(() => {
-    if (!open) return
-    function handleClickOutside(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [open])
-
-  const current = MUSIC_PROVIDERS.find((p) => p.id === value) || MUSIC_PROVIDERS[0]
-
-  return (
-    <div className="settings-row">
-      <div className="settings-row-label-group">
-        <span className={`settings-row-label ${disabled ? 'is-disabled' : ''}`}>Music Provider</span>
-        <span className={`settings-row-sublabel ${disabled ? 'is-disabled' : ''}`}>Lets you add homescreen shortcuts to your favorite playlists or podcasts</span>
-      </div>
-      <div className="dropdown-picker" ref={ref}>
-        <button
-          className={`dropdown-picker-pill ${open ? 'is-open' : ''}`}
-          onClick={() => setOpen((o) => !o)}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          disabled={disabled}
-        >
-          <span>{current.name}</span>
-          <span className={`dropdown-picker-chevron ${open ? 'is-open' : ''}`}>
-            <ChevronLeftIcon size={12} />
-          </span>
-        </button>
-
-        {open && (
-          <div className="dropdown-picker-menu" role="listbox">
-            {MUSIC_PROVIDERS.filter((p) => p.id !== current.id).map((provider, i) => (
-              <div key={provider.id}>
-                {i > 0 && <div className="dropdown-picker-separator" />}
-                <button
-                  className="dropdown-picker-option"
-                  role="option"
-                  aria-selected={false}
-                  onClick={() => { onChange(provider.id); setOpen(false) }}
-                >
-                  {provider.name}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
 const MINUTE_OPTIONS = ['00', '15', '30', '45']
 const PROTEIN_HOUR_OPTIONS = [0, 1, 2, 3]
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 function proteinDescription({ protein_reminder, protein_reminder_mode, protein_reminder_days: days, protein_reminder_time: time }) {
   if (!protein_reminder) return 'Get a reminder after each workout, or on the days you choose.'
@@ -98,73 +33,6 @@ function proteinDescription({ protein_reminder, protein_reminder_mode, protein_r
     when = `every ${short.slice(0, -1).join(', ')} and ${short.at(-1)}`
   }
   return `A protein reminder will be sent ${when} at ${time}.`
-}
-
-const PUSH_STATUS_TEXT = {
-  on: (device) => `Notifications are on for ${device}.`,
-  off: (device) => <>Notifications are <strong>not</strong> on for {device}.</>,
-  blocked: (device) => `Notifications are blocked on ${device}.`,
-  unsupported: (device) => `Notifications aren't available on ${device}.`,
-  unknown: (device) => `Couldn't check notifications for ${device}.`,
-}
-
-function usePushStatus(userId) {
-  const [status, setStatus] = useState(null)
-  const [device, setDevice] = useState('this device')
-  const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState('')
-
-  useEffect(() => {
-    let ignore = false
-    Promise.all([getPushStatus(userId), describeDevice()]).then(([nextStatus, nextDevice]) => {
-      if (ignore) return
-      setStatus(nextStatus)
-      setDevice(nextDevice)
-    })
-    return () => { ignore = true }
-  }, [userId])
-
-  async function turnOn() {
-    setBusy(true)
-    setResult('')
-    const subscribed = await subscribeToPush(userId)
-    const nextStatus = await getPushStatus(userId)
-    setStatus(nextStatus)
-    if (!subscribed && nextStatus !== 'blocked') setResult("Couldn't turn them on.")
-    setBusy(false)
-  }
-
-  async function sendTest() {
-    setBusy(true)
-    setResult('')
-    const sent = await sendTestPush(userId)
-    setStatus(await getPushStatus(userId))
-    setResult(sent ? 'Sent. It should arrive in a few seconds.' : "The test couldn't be sent.")
-    setBusy(false)
-  }
-
-  return { status, device, busy, result, turnOn, sendTest }
-}
-
-function PushStatus({ status, device, busy, result, turnOn, sendTest }) {
-  return (
-    <div className="push-status" role="status">
-      <span className={`push-status-text ${status ? `is-${status}` : ''}`}>
-        {status ? PUSH_STATUS_TEXT[status](device) : 'Checking notifications…'}
-      </span>
-      {status === 'off' && (
-        <button type="button" className="push-status-link" onClick={turnOn} disabled={busy}>
-          Press here to turn them on
-        </button>
-      )}
-      {status === 'on' && (
-        <button type="button" className="push-status-link" onClick={sendTest} disabled={busy}>
-          Send a test notification
-        </button>
-      )}
-      {result && <span className="push-status-result">{result}</span>}
-    </div>
-  )
 }
 
 function ReminderModal({ userId, initialValues, onSave, onClose }) {
@@ -187,7 +55,7 @@ function ReminderModal({ userId, initialValues, onSave, onClose }) {
   function toggle(id) {
     const isTicking = !values[id]
     setValues((prev) => ({ ...prev, [id]: isTicking }))
-    if (isTicking && !push.busy && !['on', 'blocked', 'unsupported'].includes(push.status)) push.turnOn()
+    if (isTicking) push.turnOnIfPossible()
   }
 
   function setProteinDays(days) {
@@ -354,95 +222,11 @@ function ReminderModal({ userId, initialValues, onSave, onClose }) {
   )
 }
 
-function todayISODate() {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  const d = String(now.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-function formatFreezeDate(iso) {
-  if (!iso) return ''
-  const [y, m, d] = iso.split('-')
-  return `${d}/${m}/${y}`
-}
-
-function StreakGuardianPasswordModal({ title, description, submitLabel = 'Accept', onSubmit, onSuccess, onClose }) {
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-
-  async function handleSubmit() {
-    if (!password) {
-      setError('A password is required.')
-      return
-    }
-    setSubmitting(true)
-    const result = await onSubmit(password)
-    setSubmitting(false)
-    if (!result?.ok) {
-      setError(result?.error || 'Something went wrong.')
-      return
-    }
-    onSuccess?.()
-    onClose()
-  }
-
-  return createPortal(
-    <div className="modal-overlay" onMouseDown={onClose}>
-      <div className="modal-wrap" onMouseDown={(e) => e.stopPropagation()}>
-        <button className="modal-close-btn" onClick={onClose} aria-label="Close">✕</button>
-        <div className="modal-box goals-modal streak-freeze-modal">
-          <h2 className="regen-title">{title}</h2>
-          <div className="goals-list">
-            {description && (
-              <span className="reminder-option-description streak-freeze-description">{description}</span>
-            )}
-            <div className="streak-guardian-password-field">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                className={`reminder-time-input streak-guardian-password-input ${error ? 'is-error' : ''}`}
-                placeholder="Password"
-                autoFocus
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); setError('') }}
-                onKeyDown={(e) => { if (e.key === 'Enter') handleSubmit() }}
-              />
-              <button
-                type="button"
-                className="streak-guardian-password-toggle"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                tabIndex={-1}
-              >
-                {showPassword ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
-              </button>
-            </div>
-            {error && <span className="streak-freeze-error">{error}</span>}
-          </div>
-          <div className="streak-guardian-modal-actions">
-            <button type="button" className="streak-freeze-suspend-btn" onClick={onClose} disabled={submitting}>
-              Cancel
-            </button>
-            <button type="button" className="goals-save-btn" onClick={handleSubmit} disabled={submitting}>
-              {submitLabel}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body
-  )
-}
-
 function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGuardianChange }) {
   const [date, setDate] = useState('')
   const [showError, setShowError] = useState(false)
-  const [guardianSetupOpen, setGuardianSetupOpen] = useState(false)
-  const [guardianDisableOpen, setGuardianDisableOpen] = useState(false)
-  const [guardianVerifyOpen, setGuardianVerifyOpen] = useState(false)
+  // What the guardian's password is being asked for, if it is.
+  const [guardianPurpose, setGuardianPurpose] = useState(null)
 
   function handleActivate() {
     if (!date) {
@@ -450,26 +234,11 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
       return
     }
     if (guardianEnabled) {
-      setGuardianVerifyOpen(true)
+      setGuardianPurpose('verify')
       return
     }
     onActivate(date)
     onClose()
-  }
-
-  async function submitGuardianPassword(endpoint, password) {
-    try {
-      const res = await apiFetch(`/api/streak-guardian/${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, password }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) return { ok: false, error: data.error }
-      return { ok: true }
-    } catch {
-      return { ok: false, error: 'Could not reach the server.' }
-    }
   }
 
   return (
@@ -510,7 +279,7 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
                         <button
                           type="button"
                           className="streak-guardian-remove-btn"
-                          onClick={() => setGuardianDisableOpen(true)}
+                          onClick={() => setGuardianPurpose('disable')}
                           aria-label="Disable Streak Guardian"
                         >
                           <XIcon size={16} />
@@ -523,7 +292,7 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
                       <button
                         type="button"
                         className="bio-edit-btn streak-freeze-btn"
-                        onClick={() => setGuardianSetupOpen(true)}
+                        onClick={() => setGuardianPurpose('setup')}
                       >
                         Set up
                       </button>
@@ -541,57 +310,35 @@ function StreakFreezeModal({ onActivate, onClose, guardianEnabled, userId, onGua
         document.body,
       )}
 
-      {guardianSetupOpen && (
+      {guardianPurpose && (
         <StreakGuardianPasswordModal
-          title="Set Up Streak Guardian"
-          description="Choose a password only your guardian knows — it'll be required to turn streak freeze on."
-          submitLabel="Accept"
-          onSubmit={(password) => submitGuardianPassword('setup', password)}
-          onSuccess={() => onGuardianChange(true)}
-          onClose={() => setGuardianSetupOpen(false)}
-        />
-      )}
-
-      {guardianDisableOpen && (
-        <StreakGuardianPasswordModal
-          title="Disable Streak Guardian"
-          description="Enter the guardian password to remove this lock."
-          submitLabel="Accept"
-          onSubmit={(password) => submitGuardianPassword('disable', password)}
-          onSuccess={() => onGuardianChange(false)}
-          onClose={() => setGuardianDisableOpen(false)}
-        />
-      )}
-
-      {guardianVerifyOpen && (
-        <StreakGuardianPasswordModal
-          title="Enter Streak Guardian Password"
-          description="This streak freeze is locked. Enter the guardian password to activate it."
-          submitLabel="Activate"
-          onSubmit={(password) => submitGuardianPassword('verify', password)}
-          onSuccess={() => { onActivate(date); onClose() }}
-          onClose={() => setGuardianVerifyOpen(false)}
+          purpose={guardianPurpose}
+          userId={userId}
+          onSuccess={() => {
+            if (guardianPurpose === 'verify') { onActivate(date); onClose() }
+            else onGuardianChange(guardianPurpose === 'setup')
+          }}
+          onClose={() => setGuardianPurpose(null)}
         />
       )}
     </>
   )
 }
 
-function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, googlePicture, hasLogin, onLogOut, flashStreakFreeze, onStreakFreezeChange }) {
+const EMPTY_PROFILE = {
+  workout_reminder: 0, workout_reminder_time: '08:00',
+  protein_reminder: 0, protein_reminder_delay_minutes: 60,
+  streak_freeze_until: null,
+  streak_guardian_enabled: false,
+}
+
+// The phone's settings. Desktop has SettingsWide. `planDays` are described in
+// settingsText.js.
+function SettingsPage({ planDays, themeMode, onChangeThemeMode, onChangeBeginnerMode, onEditPlan, onEditProfile, musicProvider, onChangeMusicProvider, version, reportBugUrl, isOffline, users, currentUser, onChangeUser, googlePicture, hasLogin, onLogOut, flashStreakFreeze, onStreakFreezeChange }) {
   const activeIndex = THEME_MODES.indexOf(themeMode)
-  const [profile, setProfile] = useState({
-    age: null, height: null, weight: null, goals: [],
-    workout_reminder: 0, workout_reminder_time: '08:00',
-    protein_reminder: 0, protein_reminder_delay_minutes: 60,
-    streak_freeze_until: null,
-    streak_guardian_enabled: false,
-  })
-  // Whose profile has been loaded, and the profile itself (null if it failed).
-  const [loaded, setLoaded] = useState({ userId: null, profile: null })
-  // Saving sends the whole profile, so an older copy can't be edited: that would
-  // undo newer changes made on another device.
-  const [isProfileSavedCopy, setIsProfileSavedCopy] = useState(false)
-  const isProfileLocked = isOffline || isProfileSavedCopy
+  const { profile: loadedProfile, isLoading, isLocked, setProfile } = useProfile(currentUser, (loaded) => onChangeBeginnerMode(!!loaded.beginner_mode))
+  const profile = loadedProfile ?? EMPTY_PROFILE
+  const isProfileLocked = isOffline || isLocked
   const [remindersOpen, setRemindersOpen] = useState(false)
   const [streakFreezeOpen, setStreakFreezeOpen] = useState(false)
   const [streakFreezeFlashing, setStreakFreezeFlashing] = useState(false)
@@ -602,37 +349,6 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
     const timeout = setTimeout(() => setStreakFreezeFlashing(false), 1400)
     return () => clearTimeout(timeout)
   }, [flashStreakFreeze])
-
-  useEffect(() => {
-    if (!currentUser) return
-    let ignore = false
-    let stopWaiting = null
-    async function load(isReload) {
-      let isSaved = false
-      const data = await apiFetch(`/api/profile?user_id=${currentUser.id}`)
-        .then((r) => {
-          isSaved = isSavedCopy(r)
-          return r.ok ? r.json() : null
-        })
-        .catch(() => null)
-      if (ignore) return
-      if (isSaved || (isReload && !data)) stopWaiting = onServerReachable(() => load(true))
-      if (isReload && !data) return
-      setIsProfileSavedCopy(isSaved)
-      setLoaded({ userId: currentUser.id, profile: data })
-      if (data) {
-        setProfile({ ...data, goals: data.goals || [] })
-        onChangeBeginnerMode(!!data.beginner_mode)
-      }
-    }
-    load(false)
-    return () => {
-      ignore = true
-      stopWaiting?.()
-    }
-    // Only a user switch should load the profile again, not a new callback.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser])
 
   function saveReminders(values) {
     // The reminders belong to the user, not this device: they're saved even if
@@ -664,8 +380,8 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
         key={currentUser?.id}
         user={currentUser}
         users={users}
-        profile={loaded.userId === currentUser?.id ? loaded.profile : null}
-        isLoading={loaded.userId !== currentUser?.id}
+        profile={loadedProfile}
+        isLoading={isLoading}
         isOffline={isOffline}
         onEditProfile={onEditProfile}
         onChangeUser={onChangeUser}
@@ -717,14 +433,21 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
       <div className="settings-separator" />
 
       <div className="settings-row">
-        <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Workout plan</span>
+        <div className="settings-row-label-group">
+          <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Workout plan</span>
+          <span className={`settings-row-sublabel ${isOffline ? 'is-disabled' : ''}`}>{planSummary(planDays.length)}</span>
+        </div>
         <button className="bio-edit-btn regen-settings-btn" disabled={isOffline} onClick={onEditPlan}>Edit Plan</button>
       </div>
 
       <div className="settings-separator" />
 
       <div className="settings-row">
-        <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Reminders</span>
+        <div className="settings-row-label-group">
+          <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Reminders</span>
+          {/* Keeps its line while loading, so the rows below don't move. */}
+          <span className={`settings-row-sublabel ${isProfileLocked ? 'is-disabled' : ''}`}>{loadedProfile ? reminderSummary(profile) : '\u00a0'}</span>
+        </div>
         <button className="bio-edit-btn" disabled={isProfileLocked} onClick={() => setRemindersOpen(true)}>Edit</button>
       </div>
 
@@ -740,19 +463,19 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
       <div className="settings-separator" />
 
       <div className={`settings-row ${streakFreezeFlashing ? 'is-flashing' : ''}`}>
-        <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Streak Freeze</span>
-        <div className="bio-row-right">
-          {profile.streak_freeze_until && (
-            <span className="streak-freeze-active-until">active until {formatFreezeDate(profile.streak_freeze_until)}</span>
-          )}
-          <button
-            className="bio-edit-btn streak-freeze-btn"
-            disabled={isProfileLocked}
-            onClick={() => (profile.streak_freeze_until ? saveStreakFreeze(null) : setStreakFreezeOpen(true))}
-          >
-            {profile.streak_freeze_until ? 'Deactivate' : 'Activate'}
-          </button>
+        <div className="settings-row-label-group">
+          <span className={`settings-row-label ${isProfileLocked ? 'is-disabled' : ''}`}>Streak Freeze</span>
+          <span className={`settings-row-sublabel ${isProfileLocked ? 'is-disabled' : ''}`}>
+            {profile.streak_freeze_until ? `Active until ${formatFreezeDate(profile.streak_freeze_until)}` : "Keeps your streak while you're away"}
+          </span>
         </div>
+        <button
+          className="bio-edit-btn streak-freeze-btn"
+          disabled={isProfileLocked}
+          onClick={() => (profile.streak_freeze_until ? saveStreakFreeze(null) : setStreakFreezeOpen(true))}
+        >
+          {profile.streak_freeze_until ? 'Deactivate' : 'Activate'}
+        </button>
       </div>
 
       {streakFreezeOpen && (
@@ -761,43 +484,23 @@ function SettingsPage({ themeMode, onChangeThemeMode, onChangeBeginnerMode, onEd
           onClose={() => setStreakFreezeOpen(false)}
           guardianEnabled={profile.streak_guardian_enabled}
           userId={currentUser?.id}
-          onGuardianChange={(enabled) => setProfile((p) => ({ ...p, streak_guardian_enabled: enabled }))}
+          onGuardianChange={(enabled) => setProfile({ streak_guardian_enabled: enabled })}
         />
       )}
 
       <div className="settings-separator" />
 
-      <MusicProviderPicker
-        value={musicProvider}
-        onChange={onChangeMusicProvider}
-        disabled={isOffline}
-      />
+      <div className="settings-row">
+        <div className="settings-row-label-group">
+          <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Music Provider</span>
+          <span className={`settings-row-sublabel ${isOffline ? 'is-disabled' : ''}`}>Lets you add homescreen shortcuts to your favorite playlists or podcasts</span>
+        </div>
+        <MusicProviderPicker value={musicProvider} onChange={onChangeMusicProvider} disabled={isOffline} />
+      </div>
 
       <div className="settings-separator" />
 
-      <div className="settings-row">
-        <span className="settings-row-label">Current version</span>
-        <a
-          className="settings-row-value settings-row-link"
-          href="https://github.com/EdenTsarfaty/GymBuddy"
-          target="_blank"
-          rel="noopener noreferrer"
-        >{version}</a>
-      </div>
-
-      <div className="settings-row">
-        <span className="settings-row-label">Report bug</span>
-        <a
-          className="bio-edit-btn report-bug-btn"
-          href={reportBugUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Report a bug"
-        >
-          <BugIcon size={16} />
-          Report
-        </a>
-      </div>
+      <SettingsAbout version={version} reportBugUrl={reportBugUrl} />
     </div>
   )
 }

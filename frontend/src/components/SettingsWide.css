@@ -1,0 +1,532 @@
+/* The desktop settings. As in HomeWide.css, useIsWide.js sets the class. */
+html.is-wide {
+  .page.is-settings {
+    width: 1280px;
+    margin-left: max(0px, calc(50vw - 640px));
+    padding: 24px 40px;
+  }
+
+  .page.is-settings .page-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 14px;
+    height: auto;
+    min-height: 64px;
+    margin: 4px 0 22px;
+  }
+
+  .page.is-settings .header-actions {
+    grid-column: 2;
+  }
+
+  .page.is-settings .plan-picker {
+    /* Where the homescreen has the day name. */
+    grid-column: 1;
+    justify-self: start;
+    align-self: start;
+    padding-top: 1px;
+  }
+
+  .page.is-settings .today {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .page.is-settings .today-main {
+    font-size: 36px;
+    line-height: 40px;
+  }
+
+  .settings-wide {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+    text-align: left;
+  }
+
+  /* Left side */
+  .settings-side {
+    display: grid;
+    gap: 24px;
+  }
+
+  .settings-side .user-card {
+    margin: 0;
+  }
+
+  .settings-side .user-card-main {
+    gap: 12px;
+  }
+
+  .settings-side .user-card-picture {
+    width: 66px;
+    height: 66px;
+  }
+
+  .settings-side .user-card-fact {
+    white-space: nowrap;
+  }
+
+  .settings-nav {
+    display: grid;
+    gap: 2px;
+  }
+
+  .settings-nav button {
+    display: grid;
+    align-content: center;
+    gap: 1px;
+    min-height: 60px;
+    padding: 8px 16px;
+    font: inherit;
+    font-size: 14px;
+    line-height: 18px;
+    text-align: left;
+    color: var(--text-muted);
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    cursor: pointer;
+  }
+
+  .settings-nav b {
+    font-size: 16px;
+    line-height: 21px;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .settings-nav button:hover {
+    background: var(--chip-bg);
+  }
+
+  .settings-nav button.is-active {
+    background: var(--accent-tint-bg);
+  }
+
+  .settings-nav button.is-active span {
+    color: var(--text);
+  }
+
+  .settings-side .settings-about {
+    gap: 10px;
+    white-space: nowrap;
+  }
+
+  .settings-side .page-logo {
+    position: static;
+    flex: none;
+    transform: none;
+  }
+
+  .settings-side .page-logo.is-spinning {
+    animation-name: settings-logo-spin;
+  }
+
+  .settings-side .settings-about-app {
+    display: grid;
+    align-content: center;
+    gap: 0;
+    line-height: 19px;
+  }
+
+  .settings-side .settings-about-app span:first-child {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .settings-side .settings-about-bug {
+    margin-left: auto;
+  }
+
+  /* Right side */
+  .settings-pane {
+    box-sizing: border-box;
+    padding: 26px 32px 20px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+  }
+
+  .settings-pane-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 34px;
+    margin-bottom: 14px;
+  }
+
+  .settings-pane-head h2 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 30px;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--text-h);
+  }
+
+  .settings-pane-head > button,
+  .settings-notes-head button {
+    margin-left: auto;
+  }
+
+  .settings-pane .bio-edit-btn {
+    min-height: 34px;
+    font-size: 14px;
+  }
+
+  .settings-pane .bio-edit-btn.is-quiet {
+    color: var(--accent);
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--accent-border-light);
+  }
+
+  .settings-saved {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--accent);
+    animation: settings-saved-in 0.25s ease-out;
+  }
+
+  .settings-not-saved {
+    display: flex;
+    align-items: center;
+    padding: 0 6px 0 14px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--text-h);
+    background: var(--chip-bg);
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1.5px #e5484d;
+  }
+
+  .settings-not-saved button {
+    min-height: 34px;
+    padding: 0 10px;
+    font: inherit;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .settings-not-saved button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .settings-pane-label {
+    font-size: 16px;
+    line-height: 21px;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .settings-pane-description {
+    font-size: 14px;
+    line-height: 19px;
+    color: var(--text-muted);
+  }
+
+  .settings-pane-intro {
+    max-width: 60ch;
+    margin: 0;
+    font-size: 16px;
+    line-height: 23px;
+    color: var(--text-muted);
+  }
+
+  .settings-pane-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    min-height: 70px;
+    padding: 10px 0;
+    box-sizing: border-box;
+  }
+
+  .settings-pane-row > :last-child:not(:first-child) {
+    flex: none;
+  }
+
+  .settings-pane-row ~ .settings-pane-row,
+  .settings-pane .push-status {
+    border-top: 1px solid var(--border);
+  }
+
+  .settings-pane .push-status {
+    padding: 14px 0 8px;
+    font-size: 14px;
+  }
+
+  .settings-pane-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 0 16px;
+    font-size: 15px;
+    color: var(--text);
+  }
+
+  .settings-schedule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    width: 100%;
+  }
+
+  .settings-schedule .regen-day-btn {
+    width: 46px;
+    height: 36px;
+    padding: 0;
+    font-size: 13px;
+  }
+
+  .settings-schedule .reminder-days-shortcut {
+    font-size: 14px;
+  }
+
+  .settings-pane :is(.regen-day-btn, .settings-goal, .settings-choice .theme-toggle-option):disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .settings-pick-day {
+    width: 100%;
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .settings-choice {
+    grid-template-columns: repeat(var(--count), 1fr);
+  }
+
+  .settings-choice .theme-toggle-thumb {
+    width: calc((100% - 6px) / var(--count));
+  }
+
+  .settings-input {
+    height: 36px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-h);
+    background: var(--chip-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .settings-input:focus {
+    outline: 0;
+    border-color: var(--accent);
+  }
+
+  .settings-input.is-error {
+    border-color: #e5484d;
+  }
+
+  .settings-input:disabled,
+  .settings-number-box:has(:disabled),
+  .settings-pane .settings-notes-textarea:disabled {
+    opacity: 0.5;
+  }
+
+  .settings-body-row {
+    display: grid;
+    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    padding: 6px 0 24px;
+  }
+
+  .settings-number {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+  }
+
+  .settings-number-box {
+    display: flex;
+    align-items: center;
+    height: 42px;
+    padding: 0 10px;
+    background: var(--chip-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .settings-number-box:focus-within {
+    border-color: var(--accent);
+  }
+
+  .settings-number-box input {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-h);
+    background: none;
+    border: 0;
+    outline: 0;
+  }
+
+  .settings-number-box span {
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+
+  .settings-field {
+    display: grid;
+    gap: 8px;
+    padding-bottom: 22px;
+  }
+
+  .settings-goals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .settings-goal {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 13px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--chip-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .settings-goal.is-on {
+    color: var(--text-h);
+    background: var(--accent-tint-bg);
+    border-color: var(--accent);
+  }
+
+  .settings-goal svg {
+    color: var(--accent);
+  }
+
+  .settings-notes-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 34px;
+  }
+
+  .settings-pane .settings-notes-textarea {
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+
+  .settings-plan {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .settings-plan li {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 14px 0;
+    font-size: 17px;
+    line-height: 24px;
+    color: var(--text);
+  }
+
+  .settings-plan li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .settings-plan li > :last-child {
+    text-align: right;
+  }
+
+  .settings-plan b {
+    font-weight: 600;
+    color: var(--text-h);
+  }
+
+  .settings-freeze-date {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .settings-pane .streak-freeze-error {
+    display: block;
+    padding-bottom: 14px;
+    font-size: 15px;
+  }
+
+  .modal-box.settings-unsaved {
+    gap: 0;
+    width: 400px;
+    min-width: 0;
+    padding: 26px 28px 24px;
+    box-sizing: border-box;
+    text-align: left;
+  }
+
+  .settings-unsaved h2 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--text-h);
+  }
+
+  .settings-unsaved .streak-freeze-error {
+    margin-top: 8px;
+    font-size: 15px;
+  }
+
+  .settings-unsaved-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 22px;
+  }
+
+  .settings-unsaved-actions .user-card-btn {
+    min-height: 42px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-saved {
+      animation: none;
+    }
+  }
+}
+
+@keyframes settings-saved-in {
+  from { opacity: 0; transform: translateX(-6px); }
+}
+
+/* App.css's own spin also moves the logo, which is only right on the phone. */
+@keyframes settings-logo-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}

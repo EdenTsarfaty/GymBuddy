@@ -5,6 +5,7 @@ import WorkoutCard from './components/WorkoutCard'
 import HistoryWorkoutCard from './components/HistoryWorkoutCard'
 import Logo from './components/Logo'
 import SettingsPage from './components/SettingsPage'
+import SettingsWide from './components/SettingsWide'
 import OfflineIcon from './components/icons/OfflineIcon'
 import ChevronDownIcon from './components/icons/ChevronDownIcon'
 import ChevronLeftIcon from './components/icons/ChevronLeftIcon'
@@ -38,6 +39,7 @@ import CardioStrip from './components/CardioStrip'
 import DayMuscles from './components/DayMuscles'
 import MusicShelf from './components/MusicShelf'
 import UserMenu from './components/UserMenu'
+import { describePlan } from './settingsText'
 import { useIsWide } from './useIsWide'
 import LogSessionSheet from './components/LogSessionSheet'
 import { apiFetch, isSavedCopy } from './apiFetch'
@@ -545,7 +547,10 @@ function App({ login, onLogOut }) {
   const [workoutLogRefreshKey, setWorkoutLogRefreshKey] = useState(0)
   const [streak, setStreak] = useState({ current_streak: 0, longest_streak: 0, streak_freeze_until: null, streak_freeze_from: null, protected_dates: [] })
   const [freezeSuspendedUntil, setFreezeSuspendedUntil] = useState(0)
-  const [settingsFlashToken, setSettingsFlashToken] = useState(0)
+  // What the desktop's settings show. On the phone, 'freeze' flashes that row.
+  const [settingsSection, setSettingsSection] = useState('profile')
+  // Set by SettingsWide, to ask about unsaved notes before closing.
+  const settingsGuardRef = useRef(null)
   const showFreezeScreen = !!streak.streak_freeze_until && Date.now() >= freezeSuspendedUntil
   const [celebration, setCelebration] = useState(null)
   const [flameAnimating, setFlameAnimating] = useState(false)
@@ -712,6 +717,12 @@ function App({ login, onLogOut }) {
       .sort((a, b) => categoryRank(a.category) - categoryRank(b.category)),
     [allExercises, effectiveDay],
   )
+  const planDays = useMemo(() => describePlan({
+    exercises: allExercises,
+    titles: dayTitles,
+    cardioNames: new Map([...dayCardioTypes].map(([day, type]) => [day, CARDIO_TYPES[type]])),
+    cardioMinutes: dayPlannedDurations,
+  }), [allExercises, dayCardioTypes, dayPlannedDurations, dayTitles])
   const effectiveDayCardioType = dayCardioTypes.get(effectiveDay) || null
   const CardioActivityIcon = cardioIconFor(effectiveDayCardioType)
 
@@ -1706,7 +1717,12 @@ function App({ login, onLogOut }) {
       if (view === 'chat') closeChat()
       else if (view === 'timer') closeTimer()
       else if (view === 'play') setView('home')
-      else if (view === 'settings') closeSettings()
+      else if (view === 'settings') {
+        if (settingsGuardRef.current?.(() => window.history.back())) {
+          // Going back already left this page's entry, so it's added again.
+          window.history.pushState({ view: 'settings' }, '')
+        } else closeSettings()
+      }
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -1783,16 +1799,84 @@ function App({ login, onLogOut }) {
     setView('home')
   }
 
+  function openSettings(section = 'profile') {
+    setSettingsSection(section)
+    setSettingsOpening(true)
+    setTimeout(() => setSettingsOpening(false), 350)
+    setView('settings')
+    window.history.pushState({ view: 'settings' }, '')
+  }
+
   function toggleSettings(e) {
     if (view === 'settings') {
       e.currentTarget.blur()
       window.history.back()
     } else {
-      setSettingsOpening(true)
-      setTimeout(() => setSettingsOpening(false), 350)
-      setView('settings')
-      window.history.pushState({ view: 'settings' }, '')
+      openSettings()
     }
+  }
+
+  // In the header on the phone, and under the list on desktop.
+  function renderSettingsLogo() {
+    return (
+      <button type="button" className="logo-btn" onClick={handleLogoTap} aria-label="GymBuddy logo">
+        <Logo
+          key={logoSpinToken}
+          height={isWide ? 48 : 64}
+          className={`page-logo ${logoSpinToken > 0 ? 'is-spinning' : ''}`}
+        />
+      </button>
+    )
+  }
+
+  function renderSettings() {
+    const props = {
+      planDays,
+      themeMode,
+      onChangeThemeMode: setThemeMode,
+      onChangeBeginnerMode: (val) => {
+        setBeginnerMode(val)
+        localStorage.setItem(BEGINNER_MODE_STORAGE_KEY, String(val))
+      },
+      onEditPlan: () => setView('editPlan'),
+      musicProvider,
+      onChangeMusicProvider: (id) => {
+        setMusicProvider(id)
+        localStorage.setItem(MUSIC_PROVIDER_STORAGE_KEY, id)
+      },
+      version: APP_VERSION,
+      reportBugUrl: REPORT_BUG_URL,
+      isOffline,
+      users,
+      currentUser,
+      onChangeUser: (user) => {
+        setCurrentUser(user)
+        localStorage.setItem(CURRENT_USER_STORAGE_KEY, String(user.id))
+      },
+      googlePicture: login?.picture,
+      hasLogin: !!login,
+      onLogOut,
+      onStreakFreezeChange: () => setWorkoutLogRefreshKey((k) => k + 1),
+    }
+    if (isWide) {
+      return (
+        <SettingsWide
+          key={currentUser?.id}
+          section={settingsSection}
+          onChangeSection={setSettingsSection}
+          guardRef={settingsGuardRef}
+          logo={renderSettingsLogo()}
+          {...props}
+        />
+      )
+    }
+    return (
+      <SettingsPage
+        flashStreakFreeze={settingsSection === 'freeze'}
+        onEditProfile={() => setView('workoutProfile')}
+        {...props}
+      />
+    )
   }
 
   // Only counts on the Settings screen — tapping the logo elsewhere is a
@@ -2051,7 +2135,7 @@ function App({ login, onLogOut }) {
   }
 
   return (
-    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''} ${view === 'play' ? 'is-play' : ''} ${view === 'home' ? 'is-home' : ''}`} ref={pageRef}>
+    <div className={`page ${view === 'chat' ? 'is-chat' : ''} ${view === 'timer' ? 'is-timer' : ''} ${view === 'editPlan' ? 'is-edit-plan' : ''} ${view === 'play' ? 'is-play' : ''} ${view === 'home' ? 'is-home' : ''} ${view === 'settings' ? 'is-settings' : ''}`} ref={pageRef}>
       {logoSparksActive && (
         // Nyan cat's prelude — replicates less/nyan-sparks.less's own
         // technique (layered gradient dashes forming a pixel sparkle,
@@ -2122,15 +2206,7 @@ function App({ login, onLogOut }) {
           </>
         ) : (
           <>
-        {view === 'settings' && (
-          <button type="button" className="logo-btn" onClick={handleLogoTap} aria-label="GymBuddy logo">
-            <Logo
-              key={logoSpinToken}
-              height={64}
-              className={`page-logo ${logoSpinToken > 0 ? 'is-spinning' : ''}`}
-            />
-          </button>
-        )}
+        {view === 'settings' && !isWide && renderSettingsLogo()}
 
         {view === 'settings' ? (
           <div className="plan-picker">
@@ -2256,35 +2332,7 @@ function App({ login, onLogOut }) {
             }}
           />
         ) : view === 'settings' ? (
-          <SettingsPage
-            themeMode={themeMode}
-            onChangeThemeMode={setThemeMode}
-            onChangeBeginnerMode={(val) => {
-              setBeginnerMode(val)
-              localStorage.setItem(BEGINNER_MODE_STORAGE_KEY, String(val))
-            }}
-            onEditPlan={() => setView('editPlan')}
-            onEditProfile={() => setView('workoutProfile')}
-            musicProvider={musicProvider}
-            onChangeMusicProvider={(id) => {
-              setMusicProvider(id)
-              localStorage.setItem(MUSIC_PROVIDER_STORAGE_KEY, id)
-            }}
-            version={APP_VERSION}
-            reportBugUrl={REPORT_BUG_URL}
-            isOffline={isOffline}
-            users={users}
-            currentUser={currentUser}
-            onChangeUser={(user) => {
-              setCurrentUser(user)
-              localStorage.setItem(CURRENT_USER_STORAGE_KEY, String(user.id))
-            }}
-            googlePicture={login?.picture}
-            hasLogin={!!login}
-            onLogOut={onLogOut}
-            flashStreakFreeze={settingsFlashToken}
-            onStreakFreezeChange={() => setWorkoutLogRefreshKey((k) => k + 1)}
-          />
+          renderSettings()
         ) : view === 'workoutProfile' ? (
           <WorkoutProfilePage
             beginnerMode={beginnerMode}
@@ -2395,10 +2443,7 @@ function App({ login, onLogOut }) {
               <StreakFreezeNotice
                 untilDate={streak.streak_freeze_until}
                 onSuspend={suspendStreakFreezeNotice}
-                onDeactivate={() => {
-                  setSettingsFlashToken((t) => t + 1)
-                  setView('settings')
-                }}
+                onDeactivate={() => openSettings('freeze')}
               />
             )}
             {!loading && !serverDown && !showFreezeScreen && error && <p className="status-message">Couldn't load exercises: {error}</p>}

@@ -2658,13 +2658,18 @@
 
 .user-card-main {
   display: flex;
-  align-items: center;
+  /* The picture stays by the name when a long one wraps. */
+  align-items: flex-start;
   gap: 14px;
   /* Tall enough for the name and all three facts, so the card doesn't grow
      when they load. */
   min-height: 127px;
   padding: 16px 16px 14px;
   box-sizing: border-box;
+}
+
+.user-card-main .user-card-picture {
+  margin-top: 3px;
 }
 
 .user-card-picture {
@@ -2907,7 +2912,8 @@
 }
 
 .settings-row-sublabel {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -3095,25 +3101,9 @@
   padding: 5px 16px;
 }
 
-.report-bug-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: auto;
-  padding: 5px 14px;
-  text-decoration: none;
-}
-
 .streak-freeze-btn {
   width: auto;
   padding: 5px 14px;
-}
-
-.streak-freeze-active-until {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
 }
 
 .sex-toggle {
@@ -4455,28 +4445,35 @@
   cursor: not-allowed;
 }
 
-.settings-row-value {
-  font-size: 15px;
-  font-weight: 500;
+.settings-about {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.settings-about a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
   color: var(--text-muted);
-  /* The version link below this rule is plain text against the row's own
-     right edge, while the "Report" pill in the row underneath it has 14px
-     of its own right padding — so even though both boxes line up exactly,
-     the version's digits used to reach further right than "Report"'s
-     visible text does. Matching that same padding here (rather than
-     tightening the button, which would make it inconsistent with every
-     other pill in Settings) makes the two rows' text actually end in the
-     same place. */
-  padding-right: 9px;
-}
-
-.settings-row-link {
   text-decoration: none;
-  transition: color 0.15s ease;
 }
 
-.settings-row-link:hover {
+.settings-about .settings-about-app {
+  gap: 4px;
+}
+
+.settings-about .settings-about-bug {
+  font-weight: 600;
   color: var(--accent);
+}
+
+.settings-about a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Regenerate plan modal */

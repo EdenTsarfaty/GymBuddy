@@ -68,7 +68,8 @@ function SwitchUser({ users, onChangeUser, disabled }) {
 
 // `profile` is null when it couldn't be loaded, and `isLoading` is true until
 // it's known either way, so another user's details never show under this name.
-// With `hasLogin` the user is logged in, so there's nobody to switch to.
+// Without `onEditProfile` there's no button for it. `onLogOut` may return false
+// to stay. With `hasLogin` the user is logged in, so there's nobody to switch to.
 function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, onChangeUser, googlePicture, hasLogin, onLogOut }) {
   const [pictureFailed, setPictureFailed] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -111,7 +112,9 @@ function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, o
         </div>
       </div>
       <div className="user-card-actions">
-        <button type="button" className="user-card-btn" disabled={isOffline} onClick={onEditProfile}>Edit profile</button>
+        {onEditProfile && (
+          <button type="button" className="user-card-btn" disabled={isOffline} onClick={onEditProfile}>Edit profile</button>
+        )}
         {!hasLogin && otherUsers.length > 0 && (
           <SwitchUser users={otherUsers} onChangeUser={onChangeUser} disabled={isOffline} />
         )}
@@ -119,7 +122,10 @@ function UserCard({ user, users, profile, isLoading, isOffline, onEditProfile, o
           type="button"
           className="user-card-btn is-outline"
           disabled={isOffline || loggingOut}
-          onClick={() => { setLoggingOut(true); onLogOut() }}
+          onClick={async () => {
+            setLoggingOut(true)
+            if (await onLogOut() === false) setLoggingOut(false)
+          }}
         >
           Log out
         </button>

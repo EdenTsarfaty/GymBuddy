@@ -1,23 +1,13 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import CheckIcon from './icons/CheckIcon'
 import ChevronLeftIcon from './icons/ChevronLeftIcon'
 import CloudIcon from './icons/CloudIcon'
 import FemaleIcon from './icons/FemaleIcon'
 import MaleIcon from './icons/MaleIcon'
-import XIcon from './icons/XIcon'
+import Switch from './Switch'
 import { apiFetch, isSavedCopy } from '../apiFetch'
+import { GOALS } from '../goals'
 import { onServerReachable } from '../serverStatus'
-
-const GOALS = [
-  { id: 'lose_weight',    label: 'I want to lose weight' },
-  { id: 'stay_healthy',   label: 'I want to stay healthy' },
-  { id: 'look_better',    label: 'I want a better looking body' },
-  { id: 'get_stronger',   label: 'I want to get stronger' },
-  { id: 'endurance',      label: 'I want better endurance' },
-  { id: 'mental_health',  label: 'I want to improve my mental wellbeing' },
-  { id: 'daily_energy',   label: 'I want to boost my daily energy levels' },
-]
 
 function GoalsModal({ initialGoals, onSave, onClose }) {
   const [checked, setChecked] = useState(new Set(initialGoals || []))
@@ -253,31 +243,15 @@ function WorkoutProfilePage({ beginnerMode, onChangeBeginnerMode, isOffline: isS
           <span className={`settings-row-label ${isOffline ? 'is-disabled' : ''}`}>Beginner mode</span>
           <span className={`settings-row-sublabel ${isOffline ? 'is-disabled' : ''}`}>Lets the AI know you're new to the gym</span>
         </div>
-        <button
-          type="button"
-          className="theme-toggle-pill beginner-toggle-pill"
-          role="switch"
-          aria-checked={beginnerMode}
-          aria-label="Beginner mode"
-          data-on={String(beginnerMode)}
+        <Switch
+          label="Beginner mode"
+          isOn={beginnerMode}
           disabled={isOffline}
-          onClick={() => {
-            const next = !beginnerMode
+          onChange={(next) => {
             onChangeBeginnerMode(next)
             saveField('beginner_mode', next ? 1 : 0)
           }}
-        >
-          <div
-            className="theme-toggle-thumb"
-            style={{ transform: `translateX(${beginnerMode ? 100 : 0}%)` }}
-          />
-          <span className={`theme-toggle-option ${!beginnerMode ? 'is-active' : ''}`}>
-            <XIcon size={14} />
-          </span>
-          <span className={`theme-toggle-option ${beginnerMode ? 'is-active' : ''}`}>
-            <CheckIcon size={14} />
-          </span>
-        </button>
+        />
       </div>
 
       <div className="settings-separator" />
